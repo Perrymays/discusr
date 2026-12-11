@@ -211,7 +211,7 @@ export async function seedIfEmpty({ force = false } = {}) {
   for (const item of notifications) {
     const actor = users.find((user) => user.id === item.userId);
     const post = posts.find((entry) => entry.id === item.postId);
-    const created = ago(item.time).toISOString();
+    const created = (item.type === "strike" ? ago("8m") : ago(item.time)).toISOString();
     const title = item.type === "strike"
       ? "Strike 1 of 3 — profanity"
       : item.type === "reply"

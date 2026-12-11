@@ -54,7 +54,7 @@ export default function Notifications() {
                   {(item.body || post?.text) && (
                     <span className={`mt-1 block text-[14px] leading-5 ${ui.muted}`}>
                       {item.body || post.text}
-                      {(item.type === "strike" || item.type === "suspension") && <span className={`font-semibold ${ui.accent}`}> Read more</span>}
+                      {item.type === "strike" && <span className={`font-semibold ${ui.accent}`}> Read the rule</span>}
                     </span>
                   )}
                 </span>
