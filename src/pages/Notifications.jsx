@@ -25,16 +25,8 @@ export default function Notifications() {
         {notifications.map((item) => {
           const actor = item.userId ? userById(users, item.userId) : null;
           const post = item.postId ? posts.find((entry) => entry.id === item.postId) : null;
-          const href = item.type === "strike" ? "/rules#clean-language" : item.type === "follow" ? `/profile/${actor?.handle}` : `/post/${post?.rootId || post?.id || ""}`;
-          const title = item.type === "strike"
-            ? "Strike 1 of 3 — profanity"
-            : item.type === "reply"
-              ? `${actor?.name} replied to your post`
-              : item.type === "like"
-                ? `${actor?.name} liked your post`
-                : item.type === "repost"
-                  ? `${actor?.name} reposted your post`
-                  : `${actor?.name} followed you`;
+          const href = item.href || (item.type === "strike" || item.type === "suspension" ? "/appeals" : item.type === "follow" ? `/profile/${actor?.handle || ""}` : `/post/${post?.rootId || post?.id || ""}`);
+          const title = item.title || (actor ? `${actor.name}` : "Notification");
           return (
             <li key={item.id}>
               <Link
@@ -47,7 +39,7 @@ export default function Notifications() {
                   !item.read && "bg-[#f3faf9] dark:bg-[#0f6e6b]/15",
                 )}
               >
-                {item.type === "strike" ? (
+                {item.type === "strike" || item.type === "suspension" ? (
                   <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200">
                     <ShieldAlert className="h-5 w-5" />
                   </span>
@@ -59,13 +51,11 @@ export default function Notifications() {
                     <span className="font-bold leading-5">{title}</span>
                     <span className={`shrink-0 text-[13px] ${ui.muted}`}>{item.time}</span>
                   </span>
-                  {item.type === "strike" ? (
+                  {(item.body || post?.text) && (
                     <span className={`mt-1 block text-[14px] leading-5 ${ui.muted}`}>
-                      A reply was removed because it contained a curse word. AI moderation applies this to language, not to beliefs.{" "}
-                      <span className={`font-semibold ${ui.accent}`}>Read the rule</span>
+                      {item.body || post.text}
+                      {item.type === "strike" && <span className={`font-semibold ${ui.accent}`}> Read the rule</span>}
                     </span>
-                  ) : (
-                    post && <span className={`mt-1 block truncate text-[14px] ${ui.muted}`}>{post.text}</span>
                   )}
                 </span>
               </Link>

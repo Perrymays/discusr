@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Camera } from "lucide-react";
 import { WORLDVIEWS } from "../data";
+import { hasProfanity } from "../moderation";
 import { cx, ui } from "../lib";
 import { useApp } from "../state";
 import { Avatar } from "./Avatar";
@@ -9,7 +10,7 @@ import { ImageCrop } from "./ImageCrop";
 const BIO_LIMIT = 160;
 
 export function EditProfile({ onClose }) {
-  const { self, updateSelf, showFaithTag, setShowFaithTag, pushToast } = useApp();
+  const { self, updateSelf, showFaithTag, pushToast } = useApp();
   const fileRef = useRef(null);
   const kindRef = useRef("avatar");
   const [name, setName] = useState(self.name);
@@ -55,18 +56,25 @@ export function EditProfile({ onClose }) {
     setCrop({ file, kind: kindRef.current });
   };
 
-  const save = () => {
+  const save = async () => {
     if (!canSave) return;
-    updateSelf({
+    const result = await updateSelf({
       name: name.trim(),
       bio: bio.trim(),
       location: location.trim(),
       website: website.trim(),
       worldview,
+      showFaithTag: !hideTag,
       photo,
       bannerImage,
     });
-    setShowFaithTag(!hideTag);
+    if (result?.code === "strike" || result?.code === "threat") {
+      pushToast(result.code === "threat"
+        ? "That bio wasn't saved."
+        : `Strike ${result.strikes} of ${result.limit}. The bio wasn't saved.`);
+      return;
+    }
+    if (!result || result.error) return;
     pushToast("Profile saved");
     onClose();
   };
@@ -146,6 +154,11 @@ export function EditProfile({ onClose }) {
                   <span className={cx("mt-1 block text-right text-[12px] tabular-nums", bioOver ? "text-[#e11d48]" : ui.muted)}>
                     {bio.length}/{BIO_LIMIT}
                   </span>
+                  {hasProfanity(bio) && (
+                    <span className="mt-1 block text-[13px] leading-5 text-amber-800 dark:text-amber-200">
+                      Profanity in a bio earns a strike and isn't saved.
+                    </span>
+                  )}
                 </Field>
                 <Field label="Location" id="profile-location">
                   <input id="profile-location" value={location} onChange={(event) => setLocation(event.target.value)} className={inputClass} />

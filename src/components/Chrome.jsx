@@ -50,7 +50,7 @@ export function SideNav() {
         </Link>
         <nav aria-label="Primary" className="flex flex-col gap-0.5">
           {mainNav.map((item) => {
-            const to = item.profile ? `/profile/${app.self.handle}` : item.to;
+            const to = item.profile ? (app.self ? `/profile/${app.self.handle}` : "/login") : item.to;
             const count = badgeCount(item, app);
             return (
               <NavLink
@@ -89,13 +89,20 @@ export function SideNav() {
           <PenLine className="h-5 w-5 xl:hidden" />
           <span className="hidden xl:inline">Post</span>
         </Link>
-        <Link to={`/profile/${app.self.handle}`} className={`mt-auto mb-2 flex items-center gap-3 rounded-full p-2 xl:p-3 ${ui.hover}`}>
-          <Avatar user={app.self} size={40} />
-          <span className="hidden min-w-0 xl:block">
-            <span className="block truncate text-[15px] font-bold">{app.self.name}</span>
-            <span className={`block truncate text-[14px] ${ui.muted}`}>@{app.self.handle}</span>
-          </span>
-        </Link>
+        {app.self ? (
+          <Link to={`/profile/${app.self.handle}`} className={`mt-auto mb-2 flex items-center gap-3 rounded-full p-2 xl:p-3 ${ui.hover}`}>
+            <Avatar user={app.self} size={40} />
+            <span className="hidden min-w-0 xl:block">
+              <span className="block truncate text-[15px] font-bold">{app.self.name}</span>
+              <span className={`block truncate text-[14px] ${ui.muted}`}>@{app.self.handle}</span>
+            </span>
+          </Link>
+        ) : (
+          <Link to="/login" className={`mt-auto mb-2 flex items-center gap-3 rounded-full p-2 xl:p-3 ${ui.hover}`}>
+            <span className="grid h-10 w-10 place-items-center rounded-full bg-[#0f6e6b] text-[13px] font-bold text-white">In</span>
+            <span className="hidden text-[15px] font-bold xl:block">Log in</span>
+          </Link>
+        )}
       </div>
     </aside>
   );
@@ -239,8 +246,9 @@ export function RightRail() {
 }
 
 export function Drawer() {
-  const { drawerOpen, setDrawerOpen, self, theme, setTheme } = useApp();
+  const { drawerOpen, setDrawerOpen, self, theme, setTheme, logout } = useApp();
   const location = useLocation();
+  const navigate = useNavigate();
 
   useEffect(() => {
     setDrawerOpen(false);
@@ -259,7 +267,7 @@ export function Drawer() {
     };
   }, [drawerOpen, setDrawerOpen]);
 
-  if (!drawerOpen) return null;
+  if (!drawerOpen || !self) return null;
 
   const links = [
     { to: `/profile/${self.handle}`, label: "Profile", icon: UserRound },
@@ -314,6 +322,16 @@ export function Drawer() {
             ))}
           </div>
         </div>
+        <button
+          type="button"
+          onClick={async () => {
+            await logout();
+            navigate("/login");
+          }}
+          className={`mx-3 mt-4 rounded-full px-3 py-3 text-left text-[16px] font-semibold ${ui.hover}`}
+        >
+          Log out
+        </button>
         <p className={`mt-auto px-5 pb-6 text-[13px] leading-5 ${ui.muted}`}>
           Discusr is a project of Michael E. Perry. Open to every faith and to none.
         </p>
@@ -356,6 +374,13 @@ export function InnerHeader({ title, action }) {
 
 export function MenuButton() {
   const { self, setDrawerOpen } = useApp();
+  if (!self) {
+    return (
+      <Link to="/login" aria-label="Log in" className="grid h-8 w-8 place-items-center rounded-full bg-[#0f6e6b] text-[11px] font-bold text-white">
+        In
+      </Link>
+    );
+  }
   return (
     <button type="button" aria-label="Open menu" onClick={() => setDrawerOpen(true)} className="rounded-full md:hidden">
       <Avatar user={self} size={32} />

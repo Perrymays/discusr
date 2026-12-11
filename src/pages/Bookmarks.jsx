@@ -19,7 +19,7 @@ export default function Bookmarks() {
         <div className="px-8 py-16 text-center">
           <h2 className="text-[20px] font-extrabold">Save a thread for later</h2>
           <p className={`mt-2 text-[15px] leading-6 ${ui.muted}`}>
-            Bookmarks keep a debate where you can find it. They stay on this device in the mockup.
+            Bookmarks keep a debate where you can find it. They're saved to your account.
           </p>
         </div>
       ) : (

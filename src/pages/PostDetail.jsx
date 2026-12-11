@@ -27,7 +27,7 @@ export default function PostDetail() {
     return (
       <div>
         <InnerHeader title="Post" />
-        <p className={`px-6 py-16 text-center ${ui.muted}`}>That post isn't in this mockup.</p>
+        <p className={`px-6 py-16 text-center ${ui.muted}`}>That post isn't here.</p>
       </div>
     );
   }

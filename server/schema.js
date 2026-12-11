@@ -1,0 +1,150 @@
+import { q, one } from "./db.js";
+
+const STATEMENTS = [
+  `CREATE TABLE IF NOT EXISTS schema_migrations (
+    version INTEGER PRIMARY KEY,
+    applied_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    email TEXT NOT NULL UNIQUE,
+    handle TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    bio TEXT NOT NULL DEFAULT '',
+    location TEXT NOT NULL DEFAULT '',
+    website TEXT NOT NULL DEFAULT '',
+    worldview TEXT NOT NULL DEFAULT '',
+    tradition TEXT NOT NULL DEFAULT '',
+    show_faith_tag INTEGER NOT NULL DEFAULT 1,
+    color TEXT NOT NULL,
+    initials TEXT NOT NULL,
+    banner TEXT NOT NULL,
+    avatar_url TEXT,
+    banner_url TEXT,
+    created_at TEXT NOT NULL,
+    email_verified_at TEXT,
+    status TEXT NOT NULL DEFAULT 'active',
+    status_note TEXT NOT NULL DEFAULT '',
+    is_admin INTEGER NOT NULL DEFAULT 0,
+    listed INTEGER NOT NULL DEFAULT 1
+  )`,
+  `CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS email_tokens (
+    token_hash TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    purpose TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    used_at TEXT
+  )`,
+  `CREATE TABLE IF NOT EXISTS follows (
+    follower_id TEXT NOT NULL,
+    followee_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (follower_id, followee_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS posts (
+    id TEXT PRIMARY KEY,
+    author_id TEXT NOT NULL,
+    body TEXT NOT NULL,
+    reply_to_id TEXT,
+    root_id TEXT NOT NULL,
+    topic_slug TEXT,
+    quote_text TEXT,
+    quote_citation TEXT,
+    image_url TEXT,
+    word_count INTEGER NOT NULL DEFAULT 0,
+    listed INTEGER NOT NULL DEFAULT 1,
+    removed INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS reactions (
+    user_id TEXT NOT NULL,
+    post_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, post_id, kind)
+  )`,
+  `CREATE TABLE IF NOT EXISTS notifications (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    type TEXT NOT NULL,
+    actor_id TEXT,
+    post_id TEXT,
+    title TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL DEFAULT '',
+    href TEXT NOT NULL DEFAULT '',
+    read_at TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS conversations (
+    id TEXT PRIMARY KEY,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS conversation_members (
+    conversation_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    last_read_at TEXT,
+    PRIMARY KEY (conversation_id, user_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS messages (
+    id TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL,
+    sender_id TEXT NOT NULL,
+    body TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS strikes (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    source TEXT NOT NULL,
+    offending_text TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    resolved_at TEXT
+  )`,
+  `CREATE TABLE IF NOT EXISTS appeals (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    strike_id TEXT,
+    body TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'received',
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS safety_reports (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    source TEXT NOT NULL,
+    offending_text TEXT NOT NULL,
+    reason TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS account_events (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    actor_id TEXT,
+    type TEXT NOT NULL,
+    detail TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS posts_created ON posts (created_at)`,
+  `CREATE INDEX IF NOT EXISTS posts_author ON posts (author_id, created_at)`,
+  `CREATE INDEX IF NOT EXISTS posts_root ON posts (root_id)`,
+  `CREATE INDEX IF NOT EXISTS notifications_user ON notifications (user_id, created_at)`,
+  `CREATE INDEX IF NOT EXISTS messages_conversation ON messages (conversation_id, created_at)`,
+  `CREATE INDEX IF NOT EXISTS strikes_user ON strikes (user_id, created_at)`,
+  `CREATE INDEX IF NOT EXISTS sessions_user ON sessions (user_id)`,
+];
+
+export async function migrate() {
+  for (const statement of STATEMENTS) await q(statement);
+  const existing = await one("SELECT version FROM schema_migrations WHERE version = 1");
+  if (!existing) {
+    await q("INSERT INTO schema_migrations (version, applied_at) VALUES (1, ?)", [new Date().toISOString()]);
+  }
+}

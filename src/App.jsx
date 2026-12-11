@@ -1,6 +1,7 @@
 import { useEffect } from "react";
-import { Route, Routes, useLocation } from "react-router-dom";
+import { Link, Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import { BottomNav, ComposeFab, Drawer, RightRail, SideNav, Toasts } from "./components/Chrome";
+import { Logo } from "./components/Logo";
 import Bookmarks from "./pages/Bookmarks";
 import Compose from "./pages/Compose";
 import Conversation from "./pages/Conversation";
@@ -15,7 +16,75 @@ import Rules from "./pages/Rules";
 import Seal from "./pages/Seal";
 import Settings from "./pages/Settings";
 import Topic from "./pages/Topic";
+import Appeals from "./pages/Appeals";
+import Admin from "./pages/Admin";
+import { Forgot, Login, Reset, Signup, Verify } from "./pages/Auth";
 import { ui } from "./lib";
+import { useApp } from "./state";
+
+function RequireAuth() {
+  const { self } = useApp();
+  const location = useLocation();
+  if (!self) return <Navigate to={`/login?next=${encodeURIComponent(location.pathname)}`} replace />;
+  return <Outlet />;
+}
+
+function RequireAdmin() {
+  const { self } = useApp();
+  if (!self) return <Navigate to="/login?next=/admin" replace />;
+  if (!self.isAdmin) return <Navigate to="/" replace />;
+  return <Admin />;
+}
+
+function AccountBanner() {
+  const { self, resendVerification, pushToast, refresh } = useApp();
+  if (!self) return null;
+  if (self.status === "suspended") {
+    return (
+      <Link to="/appeals" className="block border-b border-amber-200 bg-amber-50 px-4 py-3 text-[14px] leading-5 text-amber-950 dark:border-amber-900/70 dark:bg-amber-950/40 dark:text-amber-100">
+        <span className="font-bold">Account suspended pending investigation.</span> You can read and appeal. You can't post until the state changes.
+      </Link>
+    );
+  }
+  if (self.status === "restricted") {
+    return (
+      <p className={`border-b px-4 py-3 text-[14px] leading-5 ${ui.line}`}>
+        This account is restricted. What restricted means in detail is still to be defined.
+      </p>
+    );
+  }
+  if (self.status === "deactivated") {
+    return (
+      <p className={`border-b px-4 py-3 text-[14px] leading-5 ${ui.line}`}>
+        This account is deactivated.
+      </p>
+    );
+  }
+  if (!self.emailVerified) {
+    return (
+      <p className={`border-b px-4 py-3 text-[14px] leading-5 ${ui.line} ${ui.muted}`}>
+        Verify {self.email} when you can.{" "}
+        <button
+          type="button"
+          className={`font-semibold ${ui.accent}`}
+          onClick={async () => {
+            try {
+              const data = await resendVerification();
+              pushToast(data.devVerifyUrl ? "Verification link ready in the server log" : "Verification email sent");
+              if (data.devVerifyUrl) pushToast("Open the link from your signup screen or the server log");
+              await refresh();
+            } catch (error) {
+              pushToast(error.message);
+            }
+          }}
+        >
+          Resend the link
+        </button>
+      </p>
+    );
+  }
+  return null;
+}
 
 function Shell() {
   const { pathname } = useLocation();
@@ -35,22 +104,8 @@ function Shell() {
       <div className="mx-auto flex w-full max-w-[1265px] items-start justify-center">
         <SideNav />
         <main id="main" className={`w-full min-w-0 max-w-[600px] border-x ${ui.line} ${ownScroll ? "" : "pb-[4.75rem] md:pb-0"}`}>
-          <Routes>
-            <Route index element={<Home />} />
-            <Route path="post/:id" element={<PostDetail />} />
-            <Route path="compose" element={<Compose />} />
-            <Route path="explore" element={<Explore />} />
-            <Route path="topic/:slug" element={<Topic />} />
-            <Route path="notifications" element={<Notifications />} />
-            <Route path="messages" element={<Messages />} />
-            <Route path="messages/:id" element={<Conversation />} />
-            <Route path="bookmarks" element={<Bookmarks />} />
-            <Route path="profile/:handle" element={<Profile />} />
-            <Route path="rules" element={<Rules />} />
-            <Route path="seal" element={<Seal />} />
-            <Route path="settings" element={<Settings />} />
-            <Route path="*" element={<NotFound />} />
-          </Routes>
+          <AccountBanner />
+          <Outlet />
         </main>
         <RightRail />
       </div>
@@ -62,6 +117,44 @@ function Shell() {
   );
 }
 
+function Splash() {
+  return (
+    <div className={`grid min-h-screen place-items-center ${ui.canvas}`}>
+      <Logo />
+    </div>
+  );
+}
+
 export default function App() {
-  return <Shell />;
+  const { ready } = useApp();
+  if (!ready) return <Splash />;
+  return (
+    <Routes>
+      <Route path="/login" element={<Login />} />
+      <Route path="/signup" element={<Signup />} />
+      <Route path="/forgot" element={<Forgot />} />
+      <Route path="/reset" element={<Reset />} />
+      <Route path="/verify" element={<Verify />} />
+      <Route element={<Shell />}>
+        <Route index element={<Home />} />
+        <Route path="post/:id" element={<PostDetail />} />
+        <Route path="compose" element={<Compose />} />
+        <Route path="explore" element={<Explore />} />
+        <Route path="topic/:slug" element={<Topic />} />
+        <Route path="profile/:handle" element={<Profile />} />
+        <Route path="rules" element={<Rules />} />
+        <Route path="seal" element={<Seal />} />
+        <Route element={<RequireAuth />}>
+          <Route path="notifications" element={<Notifications />} />
+          <Route path="messages" element={<Messages />} />
+          <Route path="messages/:id" element={<Conversation />} />
+          <Route path="bookmarks" element={<Bookmarks />} />
+          <Route path="settings" element={<Settings />} />
+          <Route path="appeals" element={<Appeals />} />
+        </Route>
+        <Route path="admin" element={<RequireAdmin />} />
+        <Route path="*" element={<NotFound />} />
+      </Route>
+    </Routes>
+  );
 }

@@ -5,28 +5,28 @@ import { useTitle } from "../useTitle";
 import { ui } from "../lib";
 import { useApp } from "../state";
 
-const criteria = [
-  {
-    title: "90 days on Discusr",
-    body: "The account is at least 90 days old. A new voice can be worth reading on day one. The Seal waits until the habit is visible.",
-  },
-  {
-    title: "No strikes in the last 90 days",
-    body: "Clean language for a full season. A strike pauses the Seal until 90 clean days have passed, even if it had already been awarded.",
-  },
-  {
-    title: "50 substantive posts or replies",
-    body: "At least 50 posts or replies that carry an argument, not a one-line reaction. The AI counts the body of the post.",
-  },
-  {
-    title: "Well argued across 3 other traditions",
-    body: "Members of at least three traditions other than your own have marked your posts Well argued. Agreement is not the test. Care is.",
-  },
-];
-
 export default function Seal() {
   useTitle("The Seal");
-  const { self } = useApp();
+  const { self, sealLimits } = useApp();
+  const limits = sealLimits || { accountDays: 90, cleanDays: 90, posts: 50, traditions: 3, minWords: 40 };
+  const criteria = [
+    {
+      title: `${limits.accountDays} days on Discusr`,
+      body: "The account is at least this old. A new voice can be worth reading on day one. The Seal waits until the habit is visible.",
+    },
+    {
+      title: `No strikes in the last ${limits.cleanDays} days`,
+      body: "Clean language for a full season. A strike pauses the Seal until that many clean days have passed, even if it had already been awarded.",
+    },
+    {
+      title: `${limits.posts} substantive posts or replies`,
+      body: `At least ${limits.posts} posts or replies of ${limits.minWords} words or more. A one-line reaction does not count. The count is the body of the post, not a quoted source.`,
+    },
+    {
+      title: `Well argued across ${limits.traditions} other traditions`,
+      body: "Members of at least that many traditions other than your own have marked your posts Well argued. Agreement is not the test. Care is.",
+    },
+  ];
 
   return (
     <div>
@@ -56,10 +56,10 @@ export default function Seal() {
           Well argued sits beside like on every post. It is how a reader from another tradition says the argument was careful. Those marks are what the fourth requirement counts.
         </p>
         <p className="mt-3 text-[15px] font-semibold leading-7">It cannot be purchased, ever.</p>
-        {self.sealStats && (
+        {self?.sealStats && (
           <div className="mt-6">
             <h3 className="text-[16px] font-bold">Your progress</h3>
-            <SealProgress stats={self.sealStats} />
+            <SealProgress stats={self.sealStats} limits={limits} />
           </div>
         )}
         <p className={`mt-6 text-[13px] leading-6 ${ui.muted}`}>
