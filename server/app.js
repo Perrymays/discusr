@@ -1,0 +1,76 @@
+import fs from "node:fs";
+import path from "node:path";
+import express from "express";
+import { config } from "./config.js";
+import { closeDb } from "./db.js";
+import { HttpError } from "./http.js";
+import { api } from "./routes.js";
+import { migrate } from "./schema.js";
+import { seedIfEmpty } from "./seed.js";
+import { uploadsDir } from "./storage.js";
+
+export async function createApp({ vite = process.env.NODE_ENV !== "production" && process.env.NODE_ENV !== "test" } = {}) {
+  await migrate();
+  if (process.env.DISCUSR_SKIP_SEED !== "1" && process.env.NODE_ENV !== "test") await seedIfEmpty();
+  fs.mkdirSync(uploadsDir(), { recursive: true });
+
+  const app = express();
+  app.disable("x-powered-by");
+  if (config.isProd) app.set("trust proxy", 1);
+  app.use((req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "same-origin");
+    res.setHeader("X-Frame-Options", "DENY");
+    next();
+  });
+  app.use(express.json({ limit: "8mb" }));
+  app.use("/uploads", express.static(uploadsDir(), { fallthrough: false, index: false, maxAge: "1h" }));
+  app.use("/api", api);
+
+  let viteServer = null;
+  if (config.isProd) {
+    const dist = path.join(config.root, "dist");
+    app.use(express.static(dist, { index: false }));
+    app.get(/.*/, (req, res, next) => {
+      if (req.path.startsWith("/api") || req.path.startsWith("/uploads")) return next();
+      res.sendFile(path.join(dist, "index.html"));
+    });
+  } else if (vite) {
+    const { createViteServer } = await import("vite");
+    viteServer = await createViteServer({
+      root: config.root,
+      server: { middlewareMode: true },
+      appType: "spa",
+    });
+    app.use(viteServer.middlewares);
+  }
+
+  app.use((error, req, res, next) => {
+    if (res.headersSent) {
+      next(error);
+      return;
+    }
+    if (error instanceof HttpError) {
+      res.status(error.status).json({ error: error.message, ...error.extra });
+      return;
+    }
+    if (error?.type === "entity.parse.failed") {
+      res.status(400).json({ error: "That request could not be read." });
+      return;
+    }
+    if (error?.status && error.status < 500) {
+      res.status(error.status).json({ error: error.message || "Request failed." });
+      return;
+    }
+    console.error(error);
+    res.status(500).json({ error: "Something went wrong." });
+  });
+
+  return {
+    app,
+    async close() {
+      if (viteServer) await viteServer.close();
+      await closeDb();
+    },
+  };
+}
