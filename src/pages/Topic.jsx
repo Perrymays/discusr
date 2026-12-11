@@ -16,7 +16,7 @@ export default function Topic() {
     return (
       <div>
         <InnerHeader title="Topic" />
-        <p className={`px-6 py-16 text-center ${ui.muted}`}>That topic isn't in this mockup.</p>
+        <p className={`px-6 py-16 text-center ${ui.muted}`}>That topic isn't here.</p>
       </div>
     );
   }

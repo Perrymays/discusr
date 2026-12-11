@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ImagePlus, Quote, X } from "lucide-react";
-import { countChars, countWords, FREE_WORD_LIMIT, maskProfanity, visibleText } from "../moderation";
+import { countChars, countWords, FREE_WORD_LIMIT, hasProfanity, maskProfanity, visibleText } from "../moderation";
 import { cx, ui, userById } from "../lib";
 import { useApp } from "../state";
 import { Avatar } from "./Avatar";
@@ -9,24 +9,46 @@ import { WordMeter } from "./WordMeter";
 
 function useDraft() {
   const [text, setText] = useState("");
+  const [raw, setRaw] = useState("");
   const [flagged, setFlagged] = useState(false);
   const onText = (value) => {
-    const result = maskProfanity(value);
-    setText(result.text);
-    setFlagged(result.flagged || result.text.includes("\u200b***"));
+    const incoming = value.replace(/\u200b/g, "");
+    if (hasProfanity(incoming)) {
+      const result = maskProfanity(incoming);
+      setRaw(incoming);
+      setText(result.text);
+      setFlagged(true);
+      return;
+    }
+    if (value.includes("\u200b")) {
+      setFlagged(true);
+      setText(value);
+      setRaw((prev) => {
+        const masked = maskProfanity(prev).text;
+        if (value.startsWith(masked)) return prev + value.slice(masked.length);
+        if (masked.startsWith(value)) return prev.slice(0, Math.max(0, prev.length - (masked.length - value.length)));
+        return prev || incoming;
+      });
+      return;
+    }
+    setRaw(incoming);
+    setText(incoming);
+    setFlagged(false);
   };
-  const words = countWords(text);
-  const chars = countChars(text);
+  const words = countWords(raw || text);
+  const chars = countChars(raw || text);
   return {
     text,
+    raw,
     onText,
     flagged,
     words,
     chars,
     over: words > FREE_WORD_LIMIT,
-    canPost: visibleText(text).trim().length > 0 && !flagged && words <= FREE_WORD_LIMIT,
+    canPost: visibleText(raw || text).trim().length > 0 && words <= FREE_WORD_LIMIT,
     reset() {
       setText("");
+      setRaw("");
       setFlagged(false);
     },
   };
@@ -52,12 +74,36 @@ export function Composer({ replyToId = null, variant = "page" }) {
   const canPost = draft.canPost && !quoteIncomplete;
 
   useEffect(() => {
-    if (variant === "page") inputRef.current?.focus();
-  }, [variant]);
+    if (variant === "page" && self?.permissions?.canPost !== false) inputRef.current?.focus();
+  }, [variant, self]);
 
   useEffect(() => {
     if (draft.flagged) warnRef.current?.scrollIntoView({ block: "nearest" });
   }, [draft.flagged]);
+
+  if (!self) {
+    return (
+      <section className="px-6 py-16 text-center">
+        <p className="text-[18px] font-bold">Log in to join the discussion</p>
+        <p className={`mt-2 text-[15px] leading-6 ${ui.muted}`}>Posts, replies, and messages stay on your account.</p>
+        <Link to="/login" className={`mt-4 inline-block rounded-full px-4 py-2 text-[15px] font-bold ${ui.accentBg}`}>Log in</Link>
+      </section>
+    );
+  }
+
+  if (self.permissions && !self.permissions.canPost) {
+    return (
+      <section className="px-6 py-12">
+        <p className="text-[18px] font-bold">You can't post right now</p>
+        <p className={`mt-2 text-[15px] leading-6 ${ui.muted}`}>
+          {self.status === "suspended"
+            ? "This account is suspended pending investigation."
+            : "This account can't publish at the moment."}
+        </p>
+        <Link to="/appeals" className={`mt-4 inline-block text-[15px] font-semibold ${ui.accent}`}>Appeal a decision</Link>
+      </section>
+    );
+  }
 
   const onFile = (event) => {
     const file = event.target.files?.[0];
@@ -81,12 +127,24 @@ export function Composer({ replyToId = null, variant = "page" }) {
     else navigate("/");
   };
 
-  const submit = () => {
+  const submit = async () => {
     if (!canPost) return;
     const source = quoteText.trim()
       ? { text: quoteText.trim(), citation: [quoteSource.trim(), quoteEdition.trim()].filter(Boolean).join(" · ") }
       : null;
-    const result = addPost({ text: draft.text, replyToId: parent?.id || null, source, image });
+    const result = await addPost({ text: draft.raw || draft.text, replyToId: parent?.id || null, source, image });
+    if (result?.code === "strike" || result?.code === "threat") {
+      const limit = result.limit || self.strikeLimit || 3;
+      pushToast(result.suspended
+        ? `Strike ${result.strikes} of ${limit}. Your account is suspended pending investigation.`
+        : result.code === "threat"
+          ? "Threats of violence aren't allowed. This wasn't posted."
+          : `Strike ${result.strikes} of ${limit}. This wasn't posted.`);
+      draft.reset();
+      setImage(null);
+      return;
+    }
+    if (!result || result.error) return;
     draft.reset();
     setImage(null);
     setQuoting(false);
@@ -94,7 +152,7 @@ export function Composer({ replyToId = null, variant = "page" }) {
     setQuoteEdition("");
     setQuoteText("");
     pushToast(parent ? "Reply posted" : "Posted");
-    if (variant === "page") navigate(parent ? `/post/${result.rootId}` : "/");
+    if (variant === "page") navigate(parent ? `/post/${result.post.rootId}` : "/");
   };
 
   return (
@@ -149,7 +207,7 @@ export function Composer({ replyToId = null, variant = "page" }) {
           className="mx-4 mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-[14px] leading-5 text-amber-950 dark:border-amber-900/70 dark:bg-amber-950/40 dark:text-amber-100"
         >
           <p className="font-medium">Profanity isn't allowed on Discusr and earns a strike.</p>
-          <p className="mt-0.5 text-[13px] opacity-80">Flagged by AI moderation. Disguised spellings count. Beliefs are not moderated.</p>
+          <p className="mt-0.5 text-[13px] opacity-80">Flagged by AI moderation. Disguised spellings count. Beliefs are not moderated. If you post this, it will not be published and the strike will be recorded.</p>
         </div>
       )}
 

@@ -1,24 +1,59 @@
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
-import { conversations as conversationSeed, notifications as notificationSeed, posts as postSeed, SELF_ID, users as userSeed } from "./data";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { api } from "./api";
 
 const AppContext = createContext(null);
 
-function cloneConversations() {
-  return conversationSeed.map((conversation) => ({
-    ...conversation,
-    messages: conversation.messages.map((message) => ({ ...message })),
-  }));
-}
+const EMPTY = {
+  users: [],
+  posts: [],
+  notifications: [],
+  conversations: [],
+  sealLimits: { accountDays: 90, cleanDays: 90, posts: 50, traditions: 3, minWords: 40 },
+  strikeLimit: 3,
+};
 
 export function AppProvider({ children }) {
-  const [users, setUsers] = useState(() => userSeed.map((user) => ({ ...user })));
-  const [posts, setPosts] = useState(() => postSeed.map((post) => ({ ...post, source: post.source ? { ...post.source } : null })));
-  const [notifications, setNotifications] = useState(() => notificationSeed.map((item) => ({ ...item })));
-  const [conversations, setConversations] = useState(cloneConversations);
+  const [users, setUsers] = useState(EMPTY.users);
+  const [posts, setPosts] = useState(EMPTY.posts);
+  const [notifications, setNotifications] = useState(EMPTY.notifications);
+  const [conversations, setConversations] = useState(EMPTY.conversations);
+  const [sealLimits, setSealLimits] = useState(EMPTY.sealLimits);
+  const [strikeLimit, setStrikeLimit] = useState(EMPTY.strikeLimit);
   const [theme, setThemeState] = useState(() => localStorage.getItem("discusr-theme") || "light");
   const [showFaithTag, setShowFaithTagState] = useState(() => localStorage.getItem("discusr-faith-tag") !== "0");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [toasts, setToasts] = useState([]);
+  const [ready, setReady] = useState(false);
+  const selfRef = useRef(null);
+
+  const self = users.find((user) => user.isSelf) || null;
+  selfRef.current = self;
+
+  const pushToast = useCallback((text) => {
+    const id = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    setToasts((prev) => [...prev, { id, text }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((toast) => toast.id !== id));
+    }, 2800);
+  }, []);
+
+  const refresh = useCallback(async () => {
+    const data = await api("/api/bootstrap");
+    setUsers(data.users || []);
+    setPosts(data.posts || []);
+    setNotifications(data.notifications || []);
+    setConversations(data.conversations || []);
+    setSealLimits(data.sealLimits || EMPTY.sealLimits);
+    setStrikeLimit(data.strikeLimit || 3);
+    if (data.self) setShowFaithTagState(Boolean(data.self.showFaithTag));
+    return data;
+  }, []);
+
+  useEffect(() => {
+    refresh()
+      .catch((error) => pushToast(error.message))
+      .finally(() => setReady(true));
+  }, [refresh, pushToast]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -38,116 +73,156 @@ export function AppProvider({ children }) {
     localStorage.setItem("discusr-faith-tag", showFaithTag ? "1" : "0");
   }, [showFaithTag]);
 
-  const pushToast = (text) => {
-    const id = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-    setToasts((prev) => [...prev, { id, text }]);
-    window.setTimeout(() => {
-      setToasts((prev) => prev.filter((toast) => toast.id !== id));
-    }, 2400);
-  };
+  const replacePost = useCallback((post) => {
+    setPosts((prev) => prev.map((item) => (item.id === post.id ? post : item)));
+  }, []);
 
-  const updatePost = (id, updater) => {
-    setPosts((prev) => prev.map((post) => (post.id === id ? updater(post) : post)));
-  };
+  const guarded = useCallback(async (fn) => {
+    if (!selfRef.current) {
+      pushToast("Log in to do that.");
+      return { error: true, auth: true };
+    }
+    try {
+      return await fn();
+    } catch (error) {
+      if (error.body?.code === "strike" || error.body?.code === "threat") {
+        await refresh();
+        return error.body;
+      }
+      pushToast(error.message);
+      return { error: true };
+    }
+  }, [pushToast, refresh]);
 
-  const value = useMemo(() => {
-    const self = users.find((user) => user.id === SELF_ID);
-    return {
-      users,
-      posts,
-      notifications,
-      conversations,
-      theme,
-      setTheme: setThemeState,
-      showFaithTag,
-      setShowFaithTag: setShowFaithTagState,
-      drawerOpen,
-      setDrawerOpen,
-      toasts,
-      pushToast,
-      self,
-      unreadNotes: notifications.filter((item) => !item.read).length,
-      unreadMessages: conversations.reduce((sum, conversation) => sum + conversation.unread, 0),
-      toggleLike: (id) => updatePost(id, (post) => ({ ...post, liked: !post.liked, likes: post.likes + (post.liked ? -1 : 1) })),
-      toggleWellArgued: (id) => updatePost(id, (post) => ({
-        ...post,
-        wellArguedByMe: !post.wellArguedByMe,
-        wellArgued: post.wellArgued + (post.wellArguedByMe ? -1 : 1),
-      })),
-      toggleRepost: (id) => {
-        let next = false;
-        updatePost(id, (post) => {
-          next = !post.reposted;
-          return { ...post, reposted: next, reposts: post.reposts + (post.reposted ? -1 : 1) };
-        });
-        pushToast(next ? "Reposted" : "Repost removed");
-      },
-      toggleBookmark: (id) => {
-        let next = false;
-        updatePost(id, (post) => {
-          next = !post.bookmarked;
-          return { ...post, bookmarked: next, bookmarks: post.bookmarks + (post.bookmarked ? -1 : 1) };
-        });
-        pushToast(next ? "Saved to Bookmarks" : "Removed from Bookmarks");
-      },
-      updateSelf: (patch) => {
-        setUsers((prev) => prev.map((user) => (user.isSelf ? { ...user, ...patch } : user)));
-      },
-      toggleFollow: (userId) => {
-        setUsers((prev) => {
-          const target = prev.find((user) => user.id === userId);
-          if (!target || target.isSelf) return prev;
-          const delta = target.followedByMe ? -1 : 1;
-          return prev.map((user) => {
-            if (user.id === userId) return { ...user, followedByMe: !user.followedByMe, followers: user.followers + delta };
-            if (user.isSelf) return { ...user, followingCount: user.followingCount + delta };
-            return user;
-          });
-        });
-      },
-      addPost: ({ text, replyToId = null, source = null, image = null }) => {
-        const id = `local-${Date.now()}`;
-        let rootId = id;
-        setPosts((prev) => {
-          const parent = replyToId ? prev.find((post) => post.id === replyToId) : null;
-          rootId = parent ? parent.rootId : id;
-          const post = {
-            id,
-            authorId: SELF_ID,
-            text: text.replace(/\u200b/g, ""),
-            time: "now",
-            sort: Date.now(),
-            likes: 0,
-            reposts: 0,
-            bookmarks: 0,
-            wellArgued: 0,
-            liked: false,
-            reposted: false,
-            bookmarked: false,
-            wellArguedByMe: false,
-            replyToId,
-            rootId,
-            topicSlug: parent?.topicSlug || null,
-            source: source?.text?.trim() ? { text: source.text.trim(), citation: source.citation || "Source" } : null,
-            image,
-          };
-          return [post, ...prev];
-        });
-        return { id, rootId };
-      },
-      markNotificationRead: (id) => setNotifications((prev) => prev.map((item) => (item.id === id ? { ...item, read: true } : item))),
-      markAllRead: () => setNotifications((prev) => prev.map((item) => ({ ...item, read: true }))),
-      markConversationRead: (id) => setConversations((prev) => prev.map((conversation) => (conversation.id === id ? { ...conversation, unread: 0 } : conversation))),
-      sendMessage: (conversationId, text) => {
-        const message = { id: `m-${Date.now()}`, senderId: SELF_ID, text: text.trim(), time: "now" };
-        setConversations((prev) => prev.map((conversation) => (
-          conversation.id === conversationId
-            ? { ...conversation, unread: 0, messages: [...conversation.messages, message] }
-            : conversation
-        )));
-      },
-    };
-  }, [users, posts, notifications, conversations, theme, showFaithTag, drawerOpen, toasts]);
+  const setShowFaithTag = useCallback((value) => {
+    setShowFaithTagState((current) => {
+      const next = typeof value === "function" ? value(current) : value;
+      if (selfRef.current) {
+        api("/api/me", { method: "PATCH", body: { showFaithTag: next } }).catch((error) => pushToast(error.message));
+      }
+      return next;
+    });
+  }, [pushToast]);
+
+  const value = useMemo(() => ({
+    users,
+    posts,
+    notifications,
+    conversations,
+    theme,
+    setTheme: setThemeState,
+    showFaithTag,
+    setShowFaithTag,
+    drawerOpen,
+    setDrawerOpen,
+    toasts,
+    pushToast,
+    self,
+    ready,
+    sealLimits,
+    strikeLimit,
+    authed: Boolean(self),
+    unreadNotes: notifications.filter((item) => !item.read).length,
+    unreadMessages: conversations.reduce((sum, conversation) => sum + conversation.unread, 0),
+    refresh,
+    login: async (email, password) => {
+      await api("/api/auth/login", { method: "POST", body: { email, password } });
+      await refresh();
+    },
+    signup: async (body) => {
+      const data = await api("/api/auth/signup", { method: "POST", body });
+      await refresh();
+      return data;
+    },
+    logout: async () => {
+      await api("/api/auth/logout", { method: "POST", body: {} });
+      await refresh();
+    },
+    resendVerification: () => api("/api/auth/resend-verification", { method: "POST", body: {} }),
+    changePassword: (current, next) => api("/api/auth/password", { method: "POST", body: { current, next } }),
+    toggleLike: (id) => guarded(async () => {
+      const data = await api(`/api/posts/${id}/react`, { method: "POST", body: { kind: "like" } });
+      replacePost(data.post);
+      return data;
+    }),
+    toggleWellArgued: (id) => guarded(async () => {
+      const data = await api(`/api/posts/${id}/react`, { method: "POST", body: { kind: "well_argued" } });
+      replacePost(data.post);
+      return data;
+    }),
+    toggleRepost: (id) => guarded(async () => {
+      const data = await api(`/api/posts/${id}/react`, { method: "POST", body: { kind: "repost" } });
+      replacePost(data.post);
+      pushToast(data.post.reposted ? "Reposted" : "Repost removed");
+      return data;
+    }),
+    toggleBookmark: (id) => guarded(async () => {
+      const data = await api(`/api/posts/${id}/react`, { method: "POST", body: { kind: "bookmark" } });
+      replacePost(data.post);
+      pushToast(data.post.bookmarked ? "Saved to Bookmarks" : "Removed from Bookmarks");
+      return data;
+    }),
+    updateSelf: (patch) => guarded(async () => {
+      const data = await api("/api/me", { method: "PATCH", body: patch });
+      await refresh();
+      return data;
+    }),
+    toggleFollow: (userId) => guarded(async () => {
+      const data = await api(`/api/follows/${userId}`, { method: "POST", body: {} });
+      setUsers((prev) => prev.map((user) => {
+        if (user.id === data.user.id) return data.user;
+        if (user.id === data.self.id) return data.self;
+        return user;
+      }));
+      return data;
+    }),
+    addPost: (input) => guarded(async () => {
+      const data = await api("/api/posts", { method: "POST", body: input });
+      setPosts((prev) => [data.post, ...prev.filter((post) => post.id !== data.post.id)]);
+      return data;
+    }),
+    markNotificationRead: async (id) => {
+      setNotifications((prev) => prev.map((item) => (item.id === id ? { ...item, read: true } : item)));
+      try {
+        await api(`/api/notifications/${id}/read`, { method: "POST", body: {} });
+      } catch {
+        // The row still looks read. The next refresh reconciles it.
+      }
+    },
+    markAllRead: async () => {
+      setNotifications((prev) => prev.map((item) => ({ ...item, read: true })));
+      try {
+        await api("/api/notifications/read-all", { method: "POST", body: {} });
+      } catch (error) {
+        pushToast(error.message);
+      }
+    },
+    markConversationRead: async (id) => {
+      setConversations((prev) => prev.map((conversation) => (conversation.id === id ? { ...conversation, unread: 0 } : conversation)));
+      try {
+        await api(`/api/conversations/${id}/read`, { method: "POST", body: {} });
+      } catch {
+        // Reading is local until the next refresh.
+      }
+    },
+    sendMessage: (conversationId, text) => guarded(async () => {
+      const data = await api(`/api/conversations/${conversationId}/messages`, { method: "POST", body: { text } });
+      setConversations((prev) => prev.map((conversation) => (
+        conversation.id === conversationId
+          ? { ...conversation, unread: 0, messages: [...conversation.messages, data.message] }
+          : conversation
+      )));
+      return data;
+    }),
+    startConversation: async (userId) => {
+      const data = await api("/api/conversations", { method: "POST", body: { userId } });
+      await refresh();
+      return data.id;
+    },
+  }), [
+    users, posts, notifications, conversations, theme, showFaithTag, drawerOpen, toasts,
+    self, ready, sealLimits, strikeLimit, pushToast, refresh, setShowFaithTag, guarded, replacePost,
+  ]);
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }

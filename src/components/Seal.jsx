@@ -101,38 +101,38 @@ export function SealBadge({ className }) {
   );
 }
 
-const LIMITS = { accountDays: 90, cleanDays: 90, posts: 50, traditions: 3 };
+const LIMITS = { accountDays: 90, cleanDays: 90, posts: 50, traditions: 3, minWords: 40 };
 
-export function SealProgress({ stats }) {
+export function SealProgress({ stats, limits = LIMITS }) {
   if (!stats) return null;
-  const paused = stats.cleanDays < LIMITS.cleanDays;
+  const paused = stats.cleanDays < limits.cleanDays;
   const rows = [
     {
       label: "Account age",
-      detail: `${Math.min(stats.accountDays, LIMITS.accountDays)}/${LIMITS.accountDays} days`,
+      detail: `${Math.min(stats.accountDays, limits.accountDays)}/${limits.accountDays} days`,
       value: stats.accountDays,
-      max: LIMITS.accountDays,
+      max: limits.accountDays,
       paused: false,
     },
     {
       label: "No strikes",
-      detail: paused ? `${stats.cleanDays}/${LIMITS.cleanDays} clean days` : `${LIMITS.cleanDays}/${LIMITS.cleanDays} clean days`,
+      detail: paused ? `${stats.cleanDays}/${limits.cleanDays} clean days` : `${limits.cleanDays}/${limits.cleanDays} clean days`,
       value: stats.cleanDays,
-      max: LIMITS.cleanDays,
+      max: limits.cleanDays,
       paused,
     },
     {
       label: "Substantive posts",
-      detail: `${stats.posts}/${LIMITS.posts} posts`,
+      detail: `${Math.min(stats.posts, limits.posts)}/${limits.posts} posts`,
       value: stats.posts,
-      max: LIMITS.posts,
+      max: limits.posts,
       paused: false,
     },
     {
       label: "Other traditions",
-      detail: `${stats.traditions}/${LIMITS.traditions} traditions`,
+      detail: `${Math.min(stats.traditions, limits.traditions)}/${limits.traditions} traditions`,
       value: stats.traditions,
-      max: LIMITS.traditions,
+      max: limits.traditions,
       paused: false,
     },
   ];
@@ -165,7 +165,7 @@ export function SealProgress({ stats }) {
         })}
       </ul>
       <p className={`mt-3 text-[12.5px] leading-5 ${ui.muted}`}>
-        A strike pauses the Seal until 90 clean days pass. It cannot be purchased.
+        A strike pauses the Seal until {limits.cleanDays} clean days pass. It cannot be purchased.
       </p>
       <Link to="/seal" className={`mt-1.5 inline-block text-[13px] font-semibold hover:underline ${ui.accent}`}>
         How the Seal is earned

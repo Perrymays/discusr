@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { InnerHeader } from "../components/Chrome";
 import { Avatar } from "../components/Avatar";
 import { EditProfile } from "../components/EditProfile";
@@ -13,7 +13,8 @@ import { useApp } from "../state";
 
 export default function Profile() {
   const { handle } = useParams();
-  const { users, posts, showFaithTag } = useApp();
+  const { users, posts, showFaithTag, self, startConversation, pushToast, sealLimits } = useApp();
+  const navigate = useNavigate();
   const user = userByHandle(users, handle);
   const [params, setParams] = useSearchParams();
   const [editing, setEditing] = useState(false);
@@ -24,7 +25,7 @@ export default function Profile() {
     return (
       <div>
         <InnerHeader title="Profile" />
-        <p className={`px-6 py-16 text-center ${ui.muted}`}>That account isn't in this mockup.</p>
+        <p className={`px-6 py-16 text-center ${ui.muted}`}>That account isn't here.</p>
       </div>
     );
   }
@@ -51,7 +52,27 @@ export default function Profile() {
               Edit profile
             </button>
           ) : (
-            <FollowButton user={user} className="mb-1" />
+            <span className="mb-1 flex flex-wrap items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!self) {
+                    navigate(`/login?next=/profile/${user.handle}`);
+                    return;
+                  }
+                  try {
+                    const id = await startConversation(user.id);
+                    navigate(`/messages/${id}`);
+                  } catch (error) {
+                    pushToast(error.message);
+                  }
+                }}
+                className={`rounded-full border px-4 py-1.5 text-[14px] font-bold ${ui.line}`}
+              >
+                Message
+              </button>
+              <FollowButton user={user} />
+            </span>
           )}
         </div>
         <div className="mt-3 flex items-center gap-2">
@@ -72,13 +93,13 @@ export default function Profile() {
         <p className="mt-3 text-[15px] leading-6">{user.bio}</p>
         {user.isSelf && (
           <Link to="/rules#clean-language" className="mt-3 block rounded-2xl border border-amber-200 bg-amber-50 px-3.5 py-3 dark:border-amber-900/70 dark:bg-amber-950/40">
-            <span className="block text-[14px] font-bold text-amber-950 dark:text-amber-100">Strikes · {user.strikes} of 3</span>
+            <span className="block text-[14px] font-bold text-amber-950 dark:text-amber-100">Strikes · {user.strikes} of {user.strikeLimit || 3}</span>
             <span className="mt-0.5 block text-[13px] leading-5 text-amber-900/80 dark:text-amber-100/80">
               Only you can see this. A third strike suspends the account pending investigation.
             </span>
           </Link>
         )}
-        {user.isSelf && <SealProgress stats={user.sealStats} />}
+        {user.isSelf && <SealProgress stats={user.sealStats} limits={sealLimits} />}
         <p className={`mt-3 text-[14px] ${ui.muted}`}>
           {user.location}
           {user.website ? ` · ${user.website.replace(/^https?:\/\//, "")}` : ""}

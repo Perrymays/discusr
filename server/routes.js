@@ -4,7 +4,7 @@ import { one, q } from "./db.js";
 import { applyDecision } from "./enforce.js";
 import { notify } from "./enforce.js";
 import { HttpError, assertSameOrigin, asyncRoute, clientIp, rateLimit } from "./http.js";
-import { bannerFor, colorFor, initialsFor, newId, nowIso } from "./ids.js";
+import { bannerFor, colorFor, initialsFor, newId, nowIso, sha256 } from "./ids.js";
 import { sendMail } from "./mail.js";
 import { evaluateModeration } from "./moderate.js";
 import { FREE_WORD_LIMIT, countWords } from "../src/moderation.js";
@@ -170,9 +170,17 @@ api.post("/auth/logout", asyncRoute(async (req, res) => {
 
 api.post("/auth/verify", asyncRoute(async (req, res) => {
   const token = String(requireFields(req.body).token || "");
-  const row = await consumeEmailToken(token, "verify");
+  const hash = sha256(token);
+  const row = await one("SELECT * FROM email_tokens WHERE token_hash = ? AND purpose = 'verify'", [hash]);
   if (!row) throw new HttpError(400, "That verification link is invalid or expired.");
-  await q("UPDATE users SET email_verified_at = ? WHERE id = ? AND email_verified_at IS NULL", [nowIso(), row.user_id]);
+  const user = await one("SELECT * FROM users WHERE id = ?", [row.user_id]);
+  if (user?.email_verified_at) {
+    res.json({ ok: true });
+    return;
+  }
+  if (row.used_at || row.expires_at <= nowIso()) throw new HttpError(400, "That verification link is invalid or expired.");
+  await q("UPDATE email_tokens SET used_at = ? WHERE token_hash = ?", [nowIso(), row.token_hash]);
+  await q("UPDATE users SET email_verified_at = ? WHERE id = ?", [nowIso(), row.user_id]);
   res.json({ ok: true });
 }));
 

@@ -15,6 +15,11 @@ export default function Messages() {
         <div className="md:hidden"><MenuButton /></div>
         <h1 className="text-[18px] font-bold md:px-1">Messages</h1>
       </header>
+      {!conversations.length && (
+        <p className={`px-6 py-16 text-center text-[15px] leading-6 ${ui.muted}`}>
+          No messages yet. Open someone's profile and choose Message.
+        </p>
+      )}
       <ul>
         {conversations.map((conversation) => {
           const person = userById(users, conversation.participantId);

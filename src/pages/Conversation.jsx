@@ -3,12 +3,13 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { Avatar } from "../components/Avatar";
 import { useTitle } from "../useTitle";
+import { hasProfanity } from "../moderation";
 import { cx, ui, userById } from "../lib";
 import { useApp } from "../state";
 
 export default function Conversation() {
   const { id } = useParams();
-  const { conversations, users, self, sendMessage, markConversationRead } = useApp();
+  const { conversations, users, self, sendMessage, markConversationRead, pushToast } = useApp();
   const conversation = conversations.find((item) => item.id === id);
   const person = conversation ? userById(users, conversation.participantId) : null;
   const [text, setText] = useState("");
@@ -24,15 +25,25 @@ export default function Conversation() {
     return (
       <div className="px-6 py-16 text-center">
         <button type="button" onClick={() => navigate("/messages")} className={`mb-6 font-bold ${ui.accent}`}>Back to messages</button>
-        <p className={ui.muted}>That conversation isn't in this mockup.</p>
+        <p className={ui.muted}>That conversation isn't here.</p>
       </div>
     );
   }
 
-  const submit = (event) => {
+  const submit = async (event) => {
     event.preventDefault();
     if (!text.trim()) return;
-    sendMessage(conversation.id, text);
+    const result = await sendMessage(conversation.id, text);
+    if (result?.code === "strike" || result?.code === "threat") {
+      const limit = result.limit || 3;
+      pushToast(result.suspended
+        ? `Strike ${result.strikes} of ${limit}. Your account is suspended pending investigation.`
+        : result.code === "threat"
+          ? "Threats of violence aren't allowed. This wasn't sent."
+          : `Strike ${result.strikes} of ${limit}. This wasn't sent.`);
+      return;
+    }
+    if (!result || result.error) return;
     setText("");
   };
 
@@ -71,6 +82,11 @@ export default function Conversation() {
           );
         })}
       </div>
+      {hasProfanity(text) && (
+        <p className="shrink-0 px-4 pt-2 text-[13px] leading-5 text-amber-800 dark:text-amber-200">
+          Profanity in a message earns a strike and isn't delivered.
+        </p>
+      )}
       <form onSubmit={submit} className={`flex shrink-0 items-center gap-2 border-t px-3 py-3 pb-[calc(0.75rem+4.5rem)] md:pb-3 ${ui.line}`}>
         <label className="min-w-0 flex-1">
           <span className="sr-only">Message</span>

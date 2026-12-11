@@ -9,12 +9,12 @@ import { useApp } from "../state";
 export default function Home() {
   useTitle("Home");
   const [params, setParams] = useSearchParams();
-  const tab = params.get("tab") === "following" ? "following" : "for-you";
-  const { posts, users } = useApp();
+  const tab = params.get("tab") === "following" ? "following" : "latest";
+  const { posts, users, self } = useApp();
   const followed = new Set(users.filter((user) => user.followedByMe || user.isSelf).map((user) => user.id));
   const feed = posts
     .filter((post) => !post.replyToId)
-    .filter((post) => tab === "for-you" || followed.has(post.authorId))
+    .filter((post) => tab === "latest" || followed.has(post.authorId))
     .sort((a, b) => b.sort - a.sort);
 
   return (
@@ -30,7 +30,7 @@ export default function Home() {
         </div>
         <div className="flex" role="tablist" aria-label="Feed">
           {[
-            ["for-you", "For you"],
+            ["latest", "Latest"],
             ["following", "Following"],
           ].map(([id, label]) => {
             const active = tab === id;
@@ -52,7 +52,7 @@ export default function Home() {
       </header>
       {feed.length === 0 ? (
         <p className={`px-8 py-16 text-center text-[15px] leading-6 ${ui.muted}`}>
-          Follow a few people and their posts will gather here. Beliefs aren't ranked. You choose who you read.
+          {self ? "Follow a few people and their posts will gather here. Beliefs aren't ranked. You choose who you read." : "Log in and follow a few people. Beliefs aren't ranked. You choose who you read."}
         </p>
       ) : (
         feed.map((post) => <PostCard key={post.id} post={post} />)

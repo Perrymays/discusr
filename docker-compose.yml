@@ -1,0 +1,15 @@
+# Optional local Postgres. `npm run dev` does not need this; it uses SQLite.
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: discusr
+      POSTGRES_PASSWORD: discusr
+      POSTGRES_DB: discusr
+    ports:
+      - "5432:5432"
+    volumes:
+      - discusr-pg:/var/lib/postgresql/data
+
+volumes:
+  discusr-pg:

@@ -36,7 +36,7 @@ export async function createApp({ vite = process.env.NODE_ENV !== "production" &
       res.sendFile(path.join(dist, "index.html"));
     });
   } else if (vite) {
-    const { createViteServer } = await import("vite");
+    const { createServer: createViteServer } = await import("vite");
     viteServer = await createViteServer({
       root: config.root,
       server: { middlewareMode: true },
