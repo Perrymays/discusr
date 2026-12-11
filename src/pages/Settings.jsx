@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import { InnerHeader } from "../components/Chrome";
+import { SealProgress } from "../components/Seal";
 import { useTitle } from "../useTitle";
 import { cx, ui } from "../lib";
 import { useApp } from "../state";
@@ -61,6 +62,7 @@ export default function Settings() {
           <span className="block text-[14px] font-bold text-amber-950 dark:text-amber-100">Your strikes · {self.strikes} of 3</span>
           <span className="mt-0.5 block text-[13px] leading-5 text-amber-900/80 dark:text-amber-100/80">Only you can see this count. A third strike suspends the account pending investigation.</span>
         </Link>
+        <SealProgress stats={self.sealStats} />
       </section>
 
       <section className={`border-t px-4 py-4 ${ui.line}`}>

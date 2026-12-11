@@ -19,6 +19,7 @@ import { useApp } from "../state";
 import { Avatar } from "./Avatar";
 import { FollowButton } from "./FollowButton";
 import { Logo } from "./Logo";
+import { SealBadge, SealMark } from "./Seal";
 
 const mainNav = [
   { to: "/", label: "Home", icon: Home, end: true },
@@ -27,6 +28,7 @@ const mainNav = [
   { to: "/messages", label: "Messages", icon: Mail, badge: "mail" },
   { to: "/bookmarks", label: "Bookmarks", icon: Bookmark },
   { to: "/profile", label: "Profile", icon: UserRound, profile: true },
+  { to: "/seal", label: "The Seal", icon: SealMark },
   { to: "/rules", label: "Rules", icon: ScrollText },
   { to: "/settings", label: "Settings", icon: Settings },
 ];
@@ -208,7 +210,10 @@ export function RightRail() {
             <div key={user.id} className="flex items-center gap-3 px-4 py-3">
               <Link to={`/profile/${user.handle}`} aria-label={user.name}><Avatar user={user} size={40} /></Link>
               <div className="min-w-0 flex-1">
-                <Link to={`/profile/${user.handle}`} className="block truncate text-[15px] font-bold hover:underline">{user.name}</Link>
+                <span className="flex min-w-0 items-center gap-1">
+                  <Link to={`/profile/${user.handle}`} className="truncate text-[15px] font-bold hover:underline">{user.name}</Link>
+                  {user.seal && <SealBadge />}
+                </span>
                 <p className={`truncate text-[13px] ${ui.muted}`}>@{user.handle}</p>
                 <p className={`text-[13px] leading-4 ${ui.muted}`}>{user.worldview}</p>
               </div>
@@ -220,6 +225,7 @@ export function RightRail() {
 
       <footer className={`mt-4 space-y-1 px-2 pb-6 text-[13px] ${ui.muted}`}>
         <nav className="flex flex-wrap gap-x-3 gap-y-1">
+          <Link to="/seal" className="hover:underline">The Seal</Link>
           <Link to="/rules" className="hover:underline">Rules</Link>
           <Link to="/rules#clean-language" className="hover:underline">Strikes</Link>
           <Link to="/rules#appeals" className="hover:underline">Appeals</Link>
@@ -258,6 +264,7 @@ export function Drawer() {
   const links = [
     { to: `/profile/${self.handle}`, label: "Profile", icon: UserRound },
     { to: "/bookmarks", label: "Bookmarks", icon: Bookmark },
+    { to: "/seal", label: "The Seal", icon: SealMark },
     { to: "/rules", label: "Rules", icon: ScrollText },
     { to: "/settings", label: "Settings", icon: Settings },
   ];

@@ -11,7 +11,7 @@ export const traditions = [
   { id: "comparative", label: "Comparative religion" },
 ];
 
-export const users = [
+const userRecords = [
   {
     id: "elena",
     name: "Elena Voss",
@@ -266,6 +266,16 @@ export const users = [
   },
 ];
 
+const SEALED_IDS = new Set(["grace", "david", "fatima", "arjun", "linh", "maya", "leila"]);
+
+export const users = userRecords.map((user) => ({
+  ...user,
+  seal: SEALED_IDS.has(user.id),
+  sealStats: user.id === "elena"
+    ? { accountDays: 276, cleanDays: 1, posts: 38, traditions: 2 }
+    : null,
+}));
+
 const jobQuote = {
   text: "Though he slay me, yet will I trust in him: but I will maintain mine own ways before him.",
   citation: "Job 13:15 · King James Version",
@@ -276,7 +286,7 @@ const romansQuote = {
   citation: "Romans 5:8 · King James Version",
 };
 
-export const posts = [
+const postRecords = [
   {
     id: "p1",
     authorId: "elena",
@@ -638,6 +648,17 @@ export const posts = [
     image: null,
   },
 ];
+
+const wellArguedCounts = {
+  p1: 19, p2: 31, p3: 22, p4: 28, p5: 14, p6: 17, p7: 11, p8: 21, p9: 9, p10: 12, p11: 26, p12: 8, p13: 7, p14: 15,
+  r1: 18, r2: 11, r3: 13, r4: 10, r5: 24, r6: 16,
+};
+
+export const posts = postRecords.map((post) => ({
+  ...post,
+  wellArgued: wellArguedCounts[post.id] ?? 0,
+  wellArguedByMe: post.id === "p8" || post.id === "p11" || post.id === "r5",
+}));
 
 export const topics = [
   {

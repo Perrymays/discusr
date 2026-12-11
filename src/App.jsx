@@ -12,6 +12,7 @@ import Notifications from "./pages/Notifications";
 import PostDetail from "./pages/PostDetail";
 import Profile from "./pages/Profile";
 import Rules from "./pages/Rules";
+import Seal from "./pages/Seal";
 import Settings from "./pages/Settings";
 import Topic from "./pages/Topic";
 import { ui } from "./lib";
@@ -20,7 +21,7 @@ function Shell() {
   const { pathname } = useLocation();
   const hideNav = pathname === "/compose";
   const ownScroll = pathname === "/compose" || /^\/messages\/.+/.test(pathname);
-  const hideFab = ownScroll || pathname.startsWith("/post/");
+  const hideFab = ownScroll || pathname.startsWith("/post/") || pathname === "/seal";
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -46,6 +47,7 @@ function Shell() {
             <Route path="bookmarks" element={<Bookmarks />} />
             <Route path="profile/:handle" element={<Profile />} />
             <Route path="rules" element={<Rules />} />
+            <Route path="seal" element={<Seal />} />
             <Route path="settings" element={<Settings />} />
             <Route path="*" element={<NotFound />} />
           </Routes>

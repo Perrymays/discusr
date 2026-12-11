@@ -2,6 +2,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { Search, X } from "lucide-react";
 import { MenuButton } from "../components/Chrome";
 import { FollowButton } from "../components/FollowButton";
+import { SealBadge } from "../components/Seal";
 import { Avatar } from "../components/Avatar";
 import { PostCard } from "../components/PostCard";
 import { topics, traditionLabel, traditions } from "../data";
@@ -138,7 +139,10 @@ function PersonRow({ user }) {
     <div className="flex items-center gap-3 px-4 py-3">
       <Link to={`/profile/${user.handle}`} aria-label={user.name}><Avatar user={user} size={44} /></Link>
       <div className="min-w-0 flex-1">
-        <Link to={`/profile/${user.handle}`} className="block truncate font-bold hover:underline">{user.name}</Link>
+        <span className="flex min-w-0 items-center gap-1">
+          <Link to={`/profile/${user.handle}`} className="truncate font-bold hover:underline">{user.name}</Link>
+          {user.seal && <SealBadge />}
+        </span>
         <p className={`truncate text-[13px] ${ui.muted}`}>@{user.handle}</p>
         <p className={`truncate text-[13px] ${ui.muted}`}>{user.worldview}</p>
       </div>

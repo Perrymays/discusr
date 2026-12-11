@@ -6,10 +6,11 @@ import { cx, descendantCount, formatCount, ui, userById } from "../lib";
 import { useApp } from "../state";
 import { Avatar } from "./Avatar";
 import { RichText } from "./RichText";
+import { SealBadge, WellArguedIcon } from "./Seal";
 import { SourceQuote } from "./SourceQuote";
 
 export function PostCard({ post }) {
-  const { users, posts, toggleLike, toggleRepost, toggleBookmark, pushToast } = useApp();
+  const { users, posts, toggleLike, toggleRepost, toggleBookmark, toggleWellArgued, pushToast } = useApp();
   const [shareOpen, setShareOpen] = useState(false);
   if (!post) return null;
   const author = userById(users, post.authorId);
@@ -49,6 +50,7 @@ export function PostCard({ post }) {
           <div className="min-w-0 flex-1">
             <div className="pointer-events-auto relative z-20 flex min-w-0 items-center gap-1 text-[15px]">
               <Link to={`/profile/${author.handle}`} className="truncate font-bold hover:underline">{author.name}</Link>
+              {author.seal && <SealBadge />}
               <span className={`truncate ${ui.muted}`}>@{author.handle}</span>
               <span className={ui.muted}>·</span>
               <span className={`shrink-0 ${ui.muted}`}>{post.time}</span>
@@ -73,22 +75,25 @@ export function PostCard({ post }) {
                 {topic.title}
               </Link>
             )}
-            <div className="pointer-events-auto relative z-20 mt-1 flex max-w-[420px] items-center justify-between">
+            <div className="pointer-events-auto relative z-20 -mx-1 mt-1 flex items-center justify-between">
               <Action label="Reply" count={replies} hover="group-hover:text-[#0f6e6b] dark:group-hover:text-[#8ee0d8]" to={`/compose?replyTo=${post.id}`}>
-                <MessageCircle className="h-[18px] w-[18px]" />
+                <MessageCircle className="h-4 w-4" />
               </Action>
               <Action label="Repost" count={post.reposts} pressed={post.reposted} onClick={() => toggleRepost(post.id)} hover="hover:text-[#059669]" active={post.reposted ? "text-[#059669]" : ""}>
-                <Repeat2 className="h-[18px] w-[18px]" />
+                <Repeat2 className="h-4 w-4" />
               </Action>
               <Action label="Like" count={post.likes} pressed={post.liked} onClick={() => toggleLike(post.id)} hover="hover:text-[#e11d48]" active={post.liked ? "text-[#e11d48]" : ""}>
-                <Heart className={cx("h-[18px] w-[18px]", post.liked && "fill-current")} />
+                <Heart className={cx("h-4 w-4", post.liked && "fill-current")} />
+              </Action>
+              <Action label="Well argued" count={post.wellArgued} pressed={post.wellArguedByMe} onClick={() => toggleWellArgued(post.id)} hover="hover:text-[#0f6e6b] dark:hover:text-[#8ee0d8]" active={post.wellArguedByMe ? ui.accent : ""}>
+                <WellArguedIcon active={post.wellArguedByMe} className="h-4 w-[18px]" />
               </Action>
               <Action label="Bookmark" count={post.bookmarks} pressed={post.bookmarked} onClick={() => toggleBookmark(post.id)} hover="hover:text-[#0f6e6b] dark:hover:text-[#8ee0d8]" active={post.bookmarked ? ui.accent : ""}>
-                <Bookmark className={cx("h-[18px] w-[18px]", post.bookmarked && "fill-current")} />
+                <Bookmark className={cx("h-4 w-4", post.bookmarked && "fill-current")} />
               </Action>
               <div className="relative">
                 <Action label="Share" onClick={() => setShareOpen((open) => !open)} hover="hover:text-[#0f6e6b] dark:hover:text-[#8ee0d8]">
-                  <Share className="h-[18px] w-[18px]" />
+                  <Share className="h-4 w-4" />
                 </Action>
                 {shareOpen && (
                   <button
@@ -110,7 +115,7 @@ export function PostCard({ post }) {
 
 function Action({ label, count = 0, onClick, to, hover, active = "", pressed, children }) {
   const className = cx(
-    "group inline-flex items-center gap-1 rounded-full p-2 text-[13px] tabular-nums",
+    "group inline-flex items-center gap-0.5 rounded-full px-1 py-1.5 text-[12px] tabular-nums",
     ui.muted,
     hover,
     active,

@@ -69,6 +69,11 @@ export function AppProvider({ children }) {
       unreadNotes: notifications.filter((item) => !item.read).length,
       unreadMessages: conversations.reduce((sum, conversation) => sum + conversation.unread, 0),
       toggleLike: (id) => updatePost(id, (post) => ({ ...post, liked: !post.liked, likes: post.likes + (post.liked ? -1 : 1) })),
+      toggleWellArgued: (id) => updatePost(id, (post) => ({
+        ...post,
+        wellArguedByMe: !post.wellArguedByMe,
+        wellArgued: post.wellArgued + (post.wellArguedByMe ? -1 : 1),
+      })),
       toggleRepost: (id) => {
         let next = false;
         updatePost(id, (post) => {
@@ -112,9 +117,11 @@ export function AppProvider({ children }) {
             likes: 0,
             reposts: 0,
             bookmarks: 0,
+            wellArgued: 0,
             liked: false,
             reposted: false,
             bookmarked: false,
+            wellArguedByMe: false,
             replyToId,
             rootId,
             topicSlug: parent?.topicSlug || null,

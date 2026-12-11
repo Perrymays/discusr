@@ -3,6 +3,7 @@ import { InnerHeader } from "../components/Chrome";
 import { Avatar } from "../components/Avatar";
 import { FollowButton } from "../components/FollowButton";
 import { PostCard } from "../components/PostCard";
+import { SealBadge, SealProgress } from "../components/Seal";
 import { useTitle } from "../useTitle";
 import { cx, formatCount, ui } from "../lib";
 import { userByHandle } from "../lib";
@@ -48,7 +49,10 @@ export default function Profile() {
           )}
         </div>
         <div className="mt-3 flex items-center gap-2">
-          <h2 className="text-[20px] font-extrabold leading-6">{user.name}</h2>
+          <h2 className="flex items-center gap-1.5 text-[20px] font-extrabold leading-6">
+            {user.name}
+            {user.seal && <SealBadge className="translate-y-px" />}
+          </h2>
           {user.followsYou && <span className={`rounded px-1.5 py-0.5 text-[12px] font-medium ${ui.soft} ${ui.muted}`}>Follows you</span>}
         </div>
         <p className={`text-[15px] ${ui.muted}`}>@{user.handle}</p>
@@ -68,6 +72,7 @@ export default function Profile() {
             </span>
           </Link>
         )}
+        {user.isSelf && <SealProgress stats={user.sealStats} />}
         <p className={`mt-3 text-[14px] ${ui.muted}`}>{user.location} · Joined {user.joined}</p>
         <p className="mt-2 text-[14px]">
           <span className="font-bold">{formatCount(user.followingCount)}</span> <span className={ui.muted}>Following</span>
