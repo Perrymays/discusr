@@ -1,0 +1,213 @@
+import { useEffect, useRef, useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { ImagePlus, Quote, X } from "lucide-react";
+import { countChars, countWords, FREE_WORD_LIMIT, maskProfanity, visibleText } from "../moderation";
+import { cx, ui, userById } from "../lib";
+import { useApp } from "../state";
+import { Avatar } from "./Avatar";
+import { WordMeter } from "./WordMeter";
+
+function useDraft() {
+  const [text, setText] = useState("");
+  const [flagged, setFlagged] = useState(false);
+  const onText = (value) => {
+    const result = maskProfanity(value);
+    setText(result.text);
+    setFlagged(result.flagged || result.text.includes("\u200b***"));
+  };
+  const words = countWords(text);
+  const chars = countChars(text);
+  return {
+    text,
+    onText,
+    flagged,
+    words,
+    chars,
+    over: words > FREE_WORD_LIMIT,
+    canPost: visibleText(text).trim().length > 0 && !flagged && words <= FREE_WORD_LIMIT,
+    reset() {
+      setText("");
+      setFlagged(false);
+    },
+  };
+}
+
+export function Composer({ replyToId = null, variant = "page" }) {
+  const navigate = useNavigate();
+  const { self, posts, users, addPost, pushToast } = useApp();
+  const draft = useDraft();
+  const inputRef = useRef(null);
+  const fileRef = useRef(null);
+  const warnRef = useRef(null);
+  const [image, setImage] = useState(null);
+  const [quoting, setQuoting] = useState(false);
+  const [quoteSource, setQuoteSource] = useState("");
+  const [quoteEdition, setQuoteEdition] = useState("");
+  const [quoteText, setQuoteText] = useState("");
+
+  const parent = replyToId ? posts.find((post) => post.id === replyToId) : null;
+  const parentAuthor = parent ? userById(users, parent.authorId) : null;
+  const quoteWords = countWords(quoteText);
+  const quoteIncomplete = quoteText.trim().length > 0 && quoteSource.trim().length === 0;
+  const canPost = draft.canPost && !quoteIncomplete;
+
+  useEffect(() => {
+    if (variant === "page") inputRef.current?.focus();
+  }, [variant]);
+
+  useEffect(() => {
+    if (draft.flagged) warnRef.current?.scrollIntoView({ block: "nearest" });
+  }, [draft.flagged]);
+
+  const onFile = (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+      pushToast("Use a PNG, JPEG, or WebP image");
+      return;
+    }
+    if (file.size > 5_000_000) {
+      pushToast("Images here are limited to 5 MB");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => setImage(String(reader.result || ""));
+    reader.readAsDataURL(file);
+  };
+
+  const close = () => {
+    if (window.history.length > 1) navigate(-1);
+    else navigate("/");
+  };
+
+  const submit = () => {
+    if (!canPost) return;
+    const source = quoteText.trim()
+      ? { text: quoteText.trim(), citation: [quoteSource.trim(), quoteEdition.trim()].filter(Boolean).join(" · ") }
+      : null;
+    const result = addPost({ text: draft.text, replyToId: parent?.id || null, source, image });
+    draft.reset();
+    setImage(null);
+    setQuoting(false);
+    setQuoteSource("");
+    setQuoteEdition("");
+    setQuoteText("");
+    pushToast(parent ? "Reply posted" : "Posted");
+    if (variant === "page") navigate(parent ? `/post/${result.rootId}` : "/");
+  };
+
+  return (
+    <section className={cx(variant === "page" && "flex min-h-[100dvh] flex-col md:min-h-0")}>
+      {variant === "page" && (
+        <header className={`sticky top-0 z-20 flex h-[53px] items-center justify-between border-b px-2 backdrop-blur-md ${ui.line} bg-white/90 dark:bg-black/85`}>
+          <button type="button" onClick={close} className={`rounded-full px-3 py-2 text-[15px] ${ui.hover}`}>Cancel</button>
+          <button
+            type="button"
+            data-testid="post-submit"
+            disabled={!canPost}
+            onClick={submit}
+            className={`rounded-full px-4 py-1.5 text-[15px] font-bold ${ui.accentBg} disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-[#0f6e6b]`}
+          >
+            {parent ? "Reply" : "Post"}
+          </button>
+        </header>
+      )}
+
+      <div className={cx("px-4", variant === "inline" ? "py-3" : "pt-3")}>
+        {parentAuthor && (
+          <p className={`mb-3 text-[14px] ${ui.muted}`}>
+            Replying to <Link to={`/profile/${parentAuthor.handle}`} className={`font-medium hover:underline ${ui.accent}`}>@{parentAuthor.handle}</Link>
+          </p>
+        )}
+        {parent && variant === "page" && (
+          <p className={`mb-4 line-clamp-3 border-l-2 pl-3 text-[14px] leading-5 ${ui.line} ${ui.muted}`}>{parent.text}</p>
+        )}
+        <div className="flex gap-3">
+          <Avatar user={self} size={40} />
+          <label className="min-w-0 flex-1">
+            <span className="sr-only">{parent ? "Your reply" : "Your post"}</span>
+            <textarea
+              ref={inputRef}
+              data-testid="composer-input"
+              value={draft.text}
+              onChange={(event) => draft.onText(event.target.value)}
+              placeholder={parent ? "Post your reply" : "What do you want to argue carefully?"}
+              rows={variant === "page" ? 6 : 3}
+              className="w-full resize-none bg-transparent text-[17px] leading-6 outline-none placeholder:text-[#536471]"
+            />
+          </label>
+        </div>
+      </div>
+
+      {draft.flagged && (
+        <div
+          ref={warnRef}
+          data-testid="profanity-warning"
+          role="status"
+          aria-live="polite"
+          className="mx-4 mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-[14px] leading-5 text-amber-950 dark:border-amber-900/70 dark:bg-amber-950/40 dark:text-amber-100"
+        >
+          <p className="font-medium">Profanity isn't allowed on Discusr and earns a strike.</p>
+          <p className="mt-0.5 text-[13px] opacity-80">Flagged by AI moderation. Disguised spellings count. Beliefs are not moderated.</p>
+        </div>
+      )}
+
+      {draft.over && (
+        <p className="mx-4 mb-3 text-[13px] text-[#e11d48]" role="status">
+          Free posts stop at {FREE_WORD_LIMIT} words. This one is {draft.words - FREE_WORD_LIMIT} over.
+        </p>
+      )}
+
+      {image && (
+        <div className="relative mx-4 mb-3">
+          <img src={image} alt="Attached to this post" className={`max-h-72 w-full rounded-2xl border object-cover ${ui.line}`} />
+          <button type="button" aria-label="Remove image" onClick={() => setImage(null)} className="absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-full bg-black/70 text-white">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {quoting && (
+        <div className={`mx-4 mb-3 rounded-2xl border p-3 ${ui.line}`}>
+          <div className="mb-2 flex items-center justify-between">
+            <p className="text-[14px] font-bold">Quote a source</p>
+            <button type="button" aria-label="Close source quote" onClick={() => setQuoting(false)} className={`grid h-8 w-8 place-items-center rounded-full ${ui.hover}`}>
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="grid gap-2">
+            <input value={quoteSource} onChange={(event) => setQuoteSource(event.target.value)} placeholder="Who said it, or the passage" aria-label="Quote source" className={`rounded-xl border bg-transparent px-3 py-2 text-[14px] outline-none focus:border-[#0f6e6b] ${ui.line}`} />
+            <input value={quoteEdition} onChange={(event) => setQuoteEdition(event.target.value)} placeholder="Translation or edition, if it has one" aria-label="Quote edition" className={`rounded-xl border bg-transparent px-3 py-2 text-[14px] outline-none focus:border-[#0f6e6b] ${ui.line}`} />
+            <textarea value={quoteText} onChange={(event) => setQuoteText(event.target.value)} placeholder="The words you are quoting" aria-label="Quoted words" rows={3} className={`resize-none rounded-xl border bg-transparent px-3 py-2 text-[14px] outline-none focus:border-[#0f6e6b] ${ui.line}`} />
+          </div>
+          <p className={`mt-2 text-[12px] leading-5 ${ui.muted}`}>
+            {quoteWords > 0 ? `${quoteWords} quoted ${quoteWords === 1 ? "word" : "words"} won't count toward the ${FREE_WORD_LIMIT}-word limit. ` : ""}
+            The quote has to be genuine and attributed. A made-up quote counts as a workaround.
+          </p>
+          {quoteIncomplete && <p className="mt-1 text-[12px] text-[#b45309]">Add who said it, or where it is from.</p>}
+        </div>
+      )}
+
+      <div className={cx("mt-auto flex items-center justify-between gap-3 border-t px-2 py-2", ui.line, variant === "page" && "sticky bottom-0 bg-white/95 dark:bg-black/95")}>
+        <div className="flex items-center">
+          <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={onFile} />
+          <button type="button" aria-label="Add an image" onClick={() => fileRef.current?.click()} className={`grid h-10 w-10 place-items-center rounded-full text-[#0f6e6b] hover:bg-[#e7f4f3] dark:text-[#8ee0d8] dark:hover:bg-white/5 ${image ? "bg-[#e7f4f3] dark:bg-white/10" : ""}`}>
+            <ImagePlus className="h-5 w-5" />
+          </button>
+          <button type="button" aria-label="Quote a source" aria-pressed={quoting} onClick={() => setQuoting((open) => !open)} className={`grid h-10 w-10 place-items-center rounded-full text-[#0f6e6b] hover:bg-[#e7f4f3] dark:text-[#8ee0d8] dark:hover:bg-white/5 ${quoting ? "bg-[#e7f4f3] dark:bg-white/10" : ""}`}>
+            <Quote className="h-5 w-5" />
+          </button>
+        </div>
+        <div className="flex items-center gap-3">
+          <WordMeter words={draft.words} chars={draft.chars} />
+          {variant === "inline" && (
+            <button type="button" disabled={!canPost} onClick={submit} className={`rounded-full px-4 py-1.5 text-[14px] font-bold ${ui.accentBg} disabled:cursor-not-allowed disabled:opacity-40`}>
+              Reply
+            </button>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
