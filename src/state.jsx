@@ -90,6 +90,9 @@ export function AppProvider({ children }) {
         });
         pushToast(next ? "Saved to Bookmarks" : "Removed from Bookmarks");
       },
+      updateSelf: (patch) => {
+        setUsers((prev) => prev.map((user) => (user.isSelf ? { ...user, ...patch } : user)));
+      },
       toggleFollow: (userId) => {
         setUsers((prev) => {
           const target = prev.find((user) => user.id === userId);

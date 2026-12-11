@@ -28,6 +28,7 @@ npm run preview
 - Messages, bookmarks, profiles, and settings
 - Light, dark, and system appearance
 - The Discusr Seal, earned and never bought, plus a Well argued reaction
+- Edit profile, including a profile photo and banner crop kept for the session
 - The community rules draft
 
 You are signed in as Elena Voss (`@elenavoss`). Her strike count shows on her own profile and in Settings, and not on anyone else's profile.

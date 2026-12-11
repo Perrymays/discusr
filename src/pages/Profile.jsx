@@ -1,6 +1,8 @@
+import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { InnerHeader } from "../components/Chrome";
 import { Avatar } from "../components/Avatar";
+import { EditProfile } from "../components/EditProfile";
 import { FollowButton } from "../components/FollowButton";
 import { PostCard } from "../components/PostCard";
 import { SealBadge, SealProgress } from "../components/Seal";
@@ -14,6 +16,7 @@ export default function Profile() {
   const { users, posts, showFaithTag } = useApp();
   const user = userByHandle(users, handle);
   const [params, setParams] = useSearchParams();
+  const [editing, setEditing] = useState(false);
   const tab = params.get("tab") === "replies" ? "replies" : "posts";
   useTitle(user ? user.name : "Profile");
 
@@ -34,16 +37,19 @@ export default function Profile() {
   return (
     <div>
       <InnerHeader title={user.name} />
-      <div className="h-28 bg-cover md:h-36" style={{ background: user.banner }} />
+      <div
+        className="h-28 bg-cover bg-center md:h-36"
+        style={user.bannerImage ? { backgroundImage: `url(${user.bannerImage})` } : { background: user.banner }}
+      />
       <div className="px-4">
         <div className="-mt-10 flex items-end justify-between">
           <span className="rounded-full border-4 border-white dark:border-black">
             <Avatar user={user} size={80} />
           </span>
           {user.isSelf ? (
-            <Link to="/settings" className={`mb-1 rounded-full border px-4 py-1.5 text-[14px] font-bold ${ui.line}`}>
+            <button type="button" onClick={() => setEditing(true)} className={`mb-1 rounded-full border px-4 py-1.5 text-[14px] font-bold ${ui.line}`}>
               Edit profile
-            </Link>
+            </button>
           ) : (
             <FollowButton user={user} className="mb-1" />
           )}
@@ -73,7 +79,11 @@ export default function Profile() {
           </Link>
         )}
         {user.isSelf && <SealProgress stats={user.sealStats} />}
-        <p className={`mt-3 text-[14px] ${ui.muted}`}>{user.location} · Joined {user.joined}</p>
+        <p className={`mt-3 text-[14px] ${ui.muted}`}>
+          {user.location}
+          {user.website ? ` · ${user.website.replace(/^https?:\/\//, "")}` : ""}
+          {` · Joined ${user.joined}`}
+        </p>
         <p className="mt-2 text-[14px]">
           <span className="font-bold">{formatCount(user.followingCount)}</span> <span className={ui.muted}>Following</span>
           <span className="px-2" />
@@ -108,6 +118,7 @@ export default function Profile() {
       ) : (
         list.map((post) => <PostCard key={post.id} post={post} />)
       )}
+      {editing && user.isSelf && <EditProfile onClose={() => setEditing(false)} />}
     </div>
   );
 }

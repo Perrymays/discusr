@@ -268,12 +268,39 @@ const userRecords = [
 
 const SEALED_IDS = new Set(["grace", "david", "fatima", "arjun", "linh", "maya", "leila"]);
 
+const PHOTOS = {
+  fatima: "/avatars/fatima.jpg",
+  david: "/avatars/david.jpg",
+  maya: "/avatars/maya.jpg",
+  arjun: "/avatars/arjun.jpg",
+};
+
+export const WORLDVIEWS = [
+  "Christianity · Anglican",
+  "Christianity · Catholic",
+  "Christianity · Pentecostal",
+  "Judaism · Conservative",
+  "Judaism · Orthodox",
+  "Islam · Sunni",
+  "Islam · Shia",
+  "Hinduism · Vedanta",
+  "Buddhism · Zen",
+  "Sikhism",
+  "Taoism",
+  "Atheism",
+  "Agnosticism",
+  "Comparative religion",
+];
+
 export const users = userRecords.map((user) => ({
   ...user,
   seal: SEALED_IDS.has(user.id),
   sealStats: user.id === "elena"
     ? { accountDays: 276, cleanDays: 1, posts: 38, traditions: 2 }
     : null,
+  photo: PHOTOS[user.id] || null,
+  bannerImage: null,
+  website: "",
 }));
 
 const jobQuote = {
