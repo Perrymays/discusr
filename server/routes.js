@@ -6,10 +6,12 @@ import { notify } from "./enforce.js";
 import { HttpError, assertSameOrigin, asyncRoute, clientIp, rateLimit } from "./http.js";
 import { bannerFor, colorFor, initialsFor, newId, nowIso, sha256 } from "./ids.js";
 import { sendMail } from "./mail.js";
-import { evaluateModeration } from "./moderate.js";
-import { FREE_WORD_LIMIT, countWords } from "../src/moderation.js";
+import { evaluateAvatar, evaluateModeration, PENDING_PHOTO_MESSAGE, PHOTO_REJECTION } from "./moderate.js";
+import { FREE_WORD_LIMIT, countWords, hasProfanity } from "../src/moderation.js";
+import { FAITH_TAGS } from "../src/faith.js";
+import { isPlatformAdmin, isReservedIdentity, RESERVED_NAME_MESSAGE } from "./names.js";
 import { hashPassword, verifyPassword } from "./passwords.js";
-import { ACCOUNT_STATUSES, permissionsFor, policy, resolvesStrikes, traditionFromWorldview } from "./policy.js";
+import { ACCOUNT_STATUSES, mainBelief, permissionsFor, policy, resolvesStrikes, traditionFromWorldview } from "./policy.js";
 import { bootstrapFor, presentPostById, presentUserById, searchContent } from "./serialize.js";
 import { consumeEmailToken, createSession, currentUser, destroySession, destroyUserSessions, issueEmailToken } from "./session.js";
 import { storageMode, storeImage } from "./storage.js";
@@ -56,7 +58,19 @@ async function rejectIfBlocked(user, decision, source) {
 
 const HANDLE = /^[a-z0-9_]{2,20}$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const RESERVED = new Set(["admin", "ops", "support", "discusr", "moderator", "everyone", "null", "undefined"]);
+const HANDLE_BLOCKED = new Set(["everyone", "null", "undefined"]);
+
+function cleanWorldview(value) {
+  const worldview = String(value || "").trim();
+  if (!worldview) return "";
+  if (!FAITH_TAGS.includes(worldview)) throw new HttpError(400, "Choose a faith tag from the list.");
+  return worldview;
+}
+
+function assertPublicIdentity(value, user) {
+  if (!isReservedIdentity(value) || isPlatformAdmin(user)) return;
+  throw new HttpError(400, RESERVED_NAME_MESSAGE);
+}
 
 function cleanWebsite(value) {
   const raw = String(value || "").trim();
@@ -110,9 +124,13 @@ api.post("/auth/signup", asyncRoute(async (req, res) => {
   const handle = String(body.handle || "").trim().replace(/^@/, "").toLowerCase();
   const email = String(body.email || "").trim().toLowerCase();
   const password = String(body.password || "");
-  const worldview = String(body.worldview || "").trim().slice(0, 80);
+  const worldview = cleanWorldview(body.worldview);
   if (name.length < 1 || name.length > 50) throw new HttpError(400, "Enter a name, up to 50 characters.");
-  if (!HANDLE.test(handle) || RESERVED.has(handle)) throw new HttpError(400, "Handles use 2–20 letters, numbers, or underscores.");
+  if (!HANDLE.test(handle)) throw new HttpError(400, "Handles use 2–20 letters, numbers, or underscores.");
+  if (HANDLE_BLOCKED.has(handle) || isReservedIdentity(handle) || isReservedIdentity(name)) {
+    throw new HttpError(400, RESERVED_NAME_MESSAGE);
+  }
+  if (hasProfanity(name) || hasProfanity(handle)) throw new HttpError(400, "Curse words aren't allowed in a name.");
   if (!EMAIL.test(email) || email.length > 200) throw new HttpError(400, "Enter a valid email.");
   if (password.length < 8 || password.length > 200) throw new HttpError(400, "Use a password of at least 8 characters.");
   const taken = await one("SELECT id, email, handle FROM users WHERE email = ? OR handle = ?", [email, handle]);
@@ -253,35 +271,78 @@ api.post("/auth/password", asyncRoute(async (req, res) => {
   res.json({ ok: true });
 }));
 
+async function logPhotoReview(userId, imageUrl, status, reason, detail = "") {
+  await q(
+    "INSERT INTO photo_reviews (id, user_id, image_url, status, reason, detail, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    [newId(), userId, imageUrl, status, String(reason || "").slice(0, 500), String(detail || "").slice(0, 500), nowIso()],
+  );
+}
+
+async function takeAvatar(user, next) {
+  if (next === undefined) return { url: user.avatar_url || null };
+  if (next === null || next === "") return { url: null };
+  if (typeof next !== "string") throw new HttpError(400, "That image could not be read.");
+  if (!next.startsWith("data:")) return { url: await resolveImage(user.avatar_url, next, "avatar") };
+  const decision = await evaluateAvatar(next);
+  const stored = await storeImage({ dataUrl: next, kind: "avatar" });
+  await logPhotoReview(user.id, stored.url, decision.status, decision.reason, decision.detail || "");
+  if (decision.status === "rejected") throw new HttpError(422, PHOTO_REJECTION, { code: "photo" });
+  if (decision.status === "approved") return { url: stored.url };
+  return {
+    url: user.avatar_url || null,
+    photoReview: { status: "pending", message: decision.message || PENDING_PHOTO_MESSAGE },
+  };
+}
+
 api.patch("/me", asyncRoute(async (req, res) => {
   const user = await requireUser(req);
+  if (user.status === "suspended") throw new HttpError(403, "Your account is suspended pending investigation.");
   const body = requireFields(req.body);
   const name = String(body.name ?? user.name).trim();
   const bio = String(body.bio ?? user.bio);
   const location = String(body.location ?? user.location).trim().slice(0, 80);
-  const worldview = String(body.worldview ?? user.worldview).trim().slice(0, 80);
+  const worldview = body.worldview === undefined ? mainBelief(user.worldview) : cleanWorldview(body.worldview);
   if (!name || name.length > 50) throw new HttpError(400, "Enter a name, up to 50 characters.");
   if (bio.length > 160) throw new HttpError(400, "Bios stop at 160 characters.");
+  if (name !== user.name.trim()) assertPublicIdentity(name, user);
+  if (location !== String(user.location || "").trim()) assertPublicIdentity(location, user);
+  const avatar = await takeAvatar(user, body.photo);
+  if (name !== user.name.trim()) {
+    const decision = await evaluateModeration({ text: name, source: "name" });
+    await rejectIfBlocked(user, decision, "name");
+  }
+  if (location !== String(user.location || "").trim()) {
+    const decision = await evaluateModeration({ text: location, source: "location" });
+    await rejectIfBlocked(user, decision, "location");
+  }
   if (bio !== user.bio) {
     const decision = await evaluateModeration({ text: bio, source: "bio" });
     await rejectIfBlocked(user, decision, "bio");
   }
   const website = body.website === undefined ? user.website : cleanWebsite(body.website);
-  const photo = await resolveImage(user.avatar_url, body.photo, "avatar");
   const banner = await resolveImage(user.banner_url, body.bannerImage, "banner");
   const showFaith = body.showFaithTag === undefined ? user.show_faith_tag : (body.showFaithTag ? 1 : 0);
   await q(
     `UPDATE users SET name = ?, bio = ?, location = ?, website = ?, worldview = ?, tradition = ?,
      show_faith_tag = ?, initials = ?, avatar_url = ?, banner_url = ? WHERE id = ?`,
-    [name, bio.trim(), location, website, worldview, traditionFromWorldview(worldview), showFaith, initialsFor(name), photo, banner, user.id],
+    [name, bio.trim(), location, website, worldview, traditionFromWorldview(worldview), showFaith, initialsFor(name), avatar.url, banner, user.id],
   );
   const fresh = await one("SELECT * FROM users WHERE id = ?", [user.id]);
-  res.json({ user: await presentUserById(user.id, fresh) });
+  res.json({
+    user: await presentUserById(user.id, fresh),
+    ...(avatar.photoReview ? { photoReview: avatar.photoReview } : {}),
+  });
 }));
 
 api.post("/posts", asyncRoute(async (req, res) => {
   const user = await requireUser(req);
   assertCan(user, "canPost");
+  if (!rateLimit(`posts:minute:${user.id}`, policy.postsPerMinute, 60 * 1000)) {
+    throw new HttpError(429, "You're posting too quickly. Wait a minute and try again.");
+  }
+  if (!rateLimit(`posts:hour:${user.id}`, policy.postsPerHour, 60 * 60 * 1000)) {
+    throw new HttpError(429, "You've reached the posting limit for this hour. Try again a little later.");
+  }
   const body = requireFields(req.body);
   const text = String(body.text || "").replace(/\u0000/g, "").trim();
   const source = body.source && typeof body.source === "object" ? body.source : null;
@@ -507,11 +568,13 @@ api.get("/admin/overview", asyncRoute(async (req, res) => {
   const people = await q(
     `SELECT * FROM users WHERE is_admin = 0 AND (
       status != 'active' OR id IN (SELECT user_id FROM strikes) OR id IN (SELECT user_id FROM appeals)
+      OR id IN (SELECT user_id FROM photo_reviews)
     ) ORDER BY created_at DESC`,
   );
   const strikes = await q("SELECT * FROM strikes ORDER BY created_at DESC LIMIT 200");
   const appeals = await q("SELECT * FROM appeals ORDER BY created_at DESC LIMIT 200");
   const events = await q("SELECT * FROM account_events ORDER BY created_at DESC LIMIT 200");
+  const photos = await q("SELECT * FROM photo_reviews ORDER BY created_at DESC LIMIT 200");
   res.json({
     users: people.map((person) => ({
       id: person.id,
@@ -524,6 +587,15 @@ api.get("/admin/overview", asyncRoute(async (req, res) => {
     })),
     strikes: strikes.map(presentStrike),
     appeals: appeals.map(presentAppeal),
+    photoReviews: photos.map((item) => ({
+      id: item.id,
+      userId: item.user_id,
+      imageUrl: item.image_url,
+      status: item.status,
+      reason: item.reason,
+      detail: item.detail,
+      createdAt: item.created_at,
+    })),
     events: events.map((item) => ({
       id: item.id,
       userId: item.user_id,

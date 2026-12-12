@@ -5,7 +5,7 @@ import { Avatar } from "../components/Avatar";
 import { EditProfile } from "../components/EditProfile";
 import { FollowButton } from "../components/FollowButton";
 import { PostCard } from "../components/PostCard";
-import { SealBadge, SealProgress } from "../components/Seal";
+import { SealProgress, UserSeal } from "../components/Seal";
 import { useTitle } from "../useTitle";
 import { cx, formatCount, ui } from "../lib";
 import { userByHandle } from "../lib";
@@ -48,9 +48,15 @@ export default function Profile() {
             <Avatar user={user} size={80} />
           </span>
           {user.isSelf ? (
-            <button type="button" onClick={() => setEditing(true)} className={`mb-1 rounded-full border px-4 py-1.5 text-[14px] font-bold ${ui.line}`}>
-              Edit profile
-            </button>
+            user.status === "suspended" ? (
+              <span className={`mb-1 max-w-[14rem] text-right text-[13px] leading-5 ${ui.muted}`}>
+                Profile editing is paused while the account is suspended.
+              </span>
+            ) : (
+              <button type="button" onClick={() => setEditing(true)} className={`mb-1 rounded-full border px-4 py-1.5 text-[14px] font-bold ${ui.line}`}>
+                Edit profile
+              </button>
+            )
           ) : (
             <span className="mb-1 flex flex-wrap items-center justify-end gap-2">
               <button
@@ -78,7 +84,7 @@ export default function Profile() {
         <div className="mt-3 flex items-center gap-2">
           <h2 className="flex items-center gap-1.5 text-[20px] font-extrabold leading-6">
             {user.name}
-            {user.seal && <SealBadge className="translate-y-px" />}
+            <UserSeal user={user} className="translate-y-px" />
           </h2>
           {user.followsYou && <span className={`rounded px-1.5 py-0.5 text-[12px] font-medium ${ui.soft} ${ui.muted}`}>Follows you</span>}
         </div>

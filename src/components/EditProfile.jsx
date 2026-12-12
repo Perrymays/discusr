@@ -17,7 +17,7 @@ export function EditProfile({ onClose }) {
   const [bio, setBio] = useState(self.bio);
   const [location, setLocation] = useState(self.location);
   const [website, setWebsite] = useState(self.website || "");
-  const [worldview, setWorldview] = useState(self.worldview);
+  const [worldview, setWorldview] = useState(WORLDVIEWS.includes(self.worldview) ? self.worldview : "");
   const [hideTag, setHideTag] = useState(!showFaithTag);
   const [photo, setPhoto] = useState(self.photo || null);
   const [bannerImage, setBannerImage] = useState(self.bannerImage || null);
@@ -36,7 +36,6 @@ export function EditProfile({ onClose }) {
     };
   }, [onClose, crop]);
 
-  const options = WORLDVIEWS.includes(worldview) ? WORLDVIEWS : [worldview, ...WORLDVIEWS];
   const bioOver = bio.length > BIO_LIMIT;
   const canSave = name.trim().length > 0 && !bioOver;
 
@@ -68,6 +67,11 @@ export function EditProfile({ onClose }) {
       photo,
       bannerImage,
     });
+    if (result?.photoReview?.status === "pending") {
+      pushToast(result.photoReview.message);
+      onClose();
+      return;
+    }
     if (result?.code === "strike" || result?.code === "threat") {
       pushToast(result.code === "threat"
         ? "That bio wasn't saved."
@@ -168,7 +172,8 @@ export function EditProfile({ onClose }) {
                 </Field>
                 <Field label="Faith tag" id="profile-faith">
                   <select id="profile-faith" value={worldview} onChange={(event) => setWorldview(event.target.value)} className={inputClass}>
-                    {options.map((option) => <option key={option}>{option}</option>)}
+                    <option value="">Prefer not to say</option>
+                    {WORLDVIEWS.map((option) => <option key={option}>{option}</option>)}
                   </select>
                   <label className="mt-3 flex items-center gap-2 text-[14px]">
                     <input type="checkbox" checked={hideTag} onChange={(event) => setHideTag(event.target.checked)} className="h-4 w-4 accent-[#0f6e6b]" />

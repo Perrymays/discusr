@@ -8,6 +8,13 @@ const CHURCH_FATHERS = [
   "lactantius", "hilary of poitiers", "cyril of alexandria", "leo the great", "church father",
 ];
 
+const THEOLOGIANS = [
+  "luther", "calvin", "wesley", "barth", "bonhoeffer", "edwards", "spurgeon", "owen",
+  "knox", "zwingli", "melanchthon", "arminius", "whitefield", "tyndale", "wycliffe",
+  "chesterton", "kierkegaard", "schleiermacher", "julian of norwich", "teresa of avila",
+  "francis of assisi", "benedict of nursia", "reformer",
+];
+
 const SACRED = [
   "genesis", "exodus", "leviticus", "numbers", "deuteronomy", "psalm", "proverb", "isaiah",
   "jeremiah", "ezekiel", "daniel", "matthew", "mark", "luke", "john", "acts", "romans",
@@ -24,9 +31,10 @@ const VERSE = /\d+\s*[:.,]\s*\d+/;
 export function citationQualifies(citation) {
   const text = String(citation || "").toLowerCase().trim();
   if (text.length < 4) return false;
-  const father = CHURCH_FATHERS.some((name) => text.includes(name));
+  const father = CHURCH_FATHERS.some((name) => text.includes(name))
+    || THEOLOGIANS.some((name) => text.includes(name));
   const sacred = SACRED.some((name) => text.includes(name));
-  const referenced = VERSE.test(text) || WORKS.test(text);
+  const referenced = VERSE.test(text) || WORKS.test(text) || /.+,.+/.test(text);
   if (policy.quoteScope === "church_fathers") return father && referenced;
   if (father && referenced) return true;
   if (sacred && (referenced || text.length >= 8)) return true;

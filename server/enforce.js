@@ -41,7 +41,7 @@ export async function forceSuspend(user, reason) {
   await event(user.id, user.id, "suspended", reason);
 }
 
-export async function recordStrikes(user, { source, excerpts, reason }) {
+export async function recordStrikes(user, { source, excerpts, reason, kind }) {
   return transaction(async () => {
     const fresh = await one("SELECT * FROM users WHERE id = ?", [user.id]);
     let active = Number((await one(
@@ -58,15 +58,18 @@ export async function recordStrikes(user, { source, excerpts, reason }) {
         "INSERT INTO strikes (id, user_id, source, offending_text, reason, created_at) VALUES (?, ?, ?, ?, ?, ?)",
         [newId(), fresh.id, source, text, reason, created],
       );
-      const place = { post: "post", reply: "reply", dm: "message", bio: "bio", appeal: "appeal" }[source] || "post";
+      const place = { post: "post", reply: "reply", dm: "message", bio: "bio", appeal: "appeal", name: "name", location: "location" }[source] || "post";
+      const threat = kind === "threat";
       await q(
         `INSERT INTO notifications (id, user_id, type, actor_id, post_id, title, body, href, created_at)
          VALUES (?, ?, 'strike', NULL, NULL, ?, ?, '/appeals', ?)`,
         [
           newId(),
           fresh.id,
-          `Strike ${active} of ${limit} — profanity`,
-          `Your ${place} was not published because it contained a curse word. AI moderation applies this to language, not to beliefs.`,
+          threat ? `Strike ${active} of ${limit} — threat` : `Strike ${active} of ${limit} — profanity`,
+          threat
+            ? `Your ${place} was not published because it threatened violence.`
+            : `Your ${place} was not published because it contained a curse word. AI moderation applies this to language, not to beliefs.`,
           created,
         ],
       );
@@ -115,6 +118,11 @@ export async function applyDecision(user, decision, source) {
       code: "threat",
     };
   }
-  const result = await recordStrikes(user, { source, excerpts: decision.excerpts, reason: decision.reason });
+  const result = await recordStrikes(user, {
+    source,
+    excerpts: decision.excerpts,
+    reason: decision.reason,
+    kind: decision.kind,
+  });
   return { ...result, code: decision.kind === "threat" ? "threat" : "strike" };
 }

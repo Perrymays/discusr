@@ -12,6 +12,8 @@ process.env.SCRYPT_N = "1024";
 process.env.SEED_PASSWORD = "discusr-demo";
 delete process.env.DATABASE_URL;
 delete process.env.MODERATION_API_KEY;
+delete process.env.ADMIN_EMAIL;
+delete process.env.ADMIN_PASSWORD;
 delete process.env.DISCUSR_SKIP_SEED;
 
 const { migrate } = await import("../schema.js");
