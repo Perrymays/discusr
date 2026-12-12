@@ -11,7 +11,7 @@ import { FREE_WORD_LIMIT, countWords, hasProfanity } from "../src/moderation.js"
 import { FAITH_TAGS } from "../src/faith.js";
 import { isPlatformAdmin, isReservedIdentity, RESERVED_NAME_MESSAGE } from "./names.js";
 import { hashPassword, verifyPassword } from "./passwords.js";
-import { ACCOUNT_STATUSES, mainBelief, permissionsFor, policy, resolvesStrikes, traditionFromWorldview } from "./policy.js";
+import { ACCOUNT_STATUSES, INVESTIGATION_OUTCOMES, mainBelief, needsCitation, permissionsFor, policy, resolvesStrikes, traditionFromWorldview } from "./policy.js";
 import { bootstrapFor, presentPostById, presentUserById, searchContent } from "./serialize.js";
 import { consumeEmailToken, createSession, currentUser, destroySession, destroyUserSessions, issueEmailToken } from "./session.js";
 import { storageMode, storeImage } from "./storage.js";
@@ -34,10 +34,35 @@ function requireFields(body) {
   return body && typeof body === "object" ? body : {};
 }
 
+function citedViolation(user) {
+  return String(user?.status_note || "").trim();
+}
+
+function deactivatedMessage(user) {
+  const cited = citedViolation(user);
+  if (cited) return `This account is deactivated because of an egregious or habitual violation: ${cited}`;
+  return "This account is deactivated.";
+}
+
+function restrictedMessage(user) {
+  const cited = citedViolation(user);
+  if (cited) return `This account is restricted because of a cited violation: ${cited}`;
+  return "This account is restricted from that action.";
+}
+
+function reviewNotice(status, citation) {
+  if (status === "reinstated") return "Your account is reinstated. The investigation found no violation.";
+  if (status === "restricted") return `Your account is restricted because of a cited violation: ${citation}`;
+  if (status === "deactivated") return `Your account is deactivated because of an egregious or habitual violation. The violations are cited: ${citation}`;
+  if (status === "suspended") return `Your account is suspended pending investigation. ${INVESTIGATION_OUTCOMES} You can appeal.`;
+  if (citation) return `Your account is active. ${citation}`;
+  return "Your account is active.";
+}
+
 async function requireUser(req) {
   const user = await currentUser(req);
   if (!user) throw new HttpError(401, "Log in to continue.");
-  if (user.status === "deactivated") throw new HttpError(403, "This account is deactivated.");
+  if (user.status === "deactivated") throw new HttpError(403, deactivatedMessage(user));
   return user;
 }
 
@@ -46,7 +71,7 @@ function assertCan(user, key) {
   if (permissions[key]) return;
   if (permissions.needsVerification) throw new HttpError(403, "Verify your email before you can do that.");
   if (user.status === "suspended") throw new HttpError(403, "Your account is suspended pending investigation.");
-  if (user.status === "restricted") throw new HttpError(403, "This account is restricted from that action.");
+  if (user.status === "restricted") throw new HttpError(403, restrictedMessage(user));
   throw new HttpError(403, "You can't do that.");
 }
 
@@ -133,6 +158,9 @@ api.post("/auth/signup", asyncRoute(async (req, res) => {
   if (hasProfanity(name) || hasProfanity(handle)) throw new HttpError(400, "Curse words aren't allowed in a name.");
   if (!EMAIL.test(email) || email.length > 200) throw new HttpError(400, "Enter a valid email.");
   if (password.length < 8 || password.length > 200) throw new HttpError(400, "Use a password of at least 8 characters.");
+  if (body.ageConfirmed !== true) {
+    throw new HttpError(400, "Confirm that you are at least 16 years old and agree to the Community Rules.");
+  }
   const taken = await one("SELECT id, email, handle FROM users WHERE email = ? OR handle = ?", [email, handle]);
   if (taken?.email === email) throw new HttpError(409, "An account already uses that email.");
   if (taken) throw new HttpError(409, "That handle is taken.");
@@ -141,9 +169,9 @@ api.post("/auth/signup", asyncRoute(async (req, res) => {
   await q(
     `INSERT INTO users (
       id, email, handle, name, password_hash, bio, location, website, worldview, tradition,
-      show_faith_tag, color, initials, banner, created_at, status, status_note, is_admin, listed
-    ) VALUES (?, ?, ?, ?, ?, '', '', '', ?, ?, 1, ?, ?, ?, ?, 'active', '', 0, 1)`,
-    [id, email, handle, name, await hashPassword(password), worldview, traditionFromWorldview(worldview), colorFor(handle), initialsFor(name), bannerFor(handle), created],
+      show_faith_tag, color, initials, banner, created_at, status, status_note, is_admin, listed, age_confirmed_at
+    ) VALUES (?, ?, ?, ?, ?, '', '', '', ?, ?, 1, ?, ?, ?, ?, 'active', '', 0, 1, ?)`,
+    [id, email, handle, name, await hashPassword(password), worldview, traditionFromWorldview(worldview), colorFor(handle), initialsFor(name), bannerFor(handle), created, created],
   );
   const token = await issueEmailToken(id, "verify", 48);
   const verifyUrl = `${config.appUrl}/verify?token=${encodeURIComponent(token)}`;
@@ -176,7 +204,7 @@ api.post("/auth/login", asyncRoute(async (req, res) => {
   }
   const match = await verifyPassword(password, user.password_hash);
   if (!match) throw new HttpError(401, "Email or password is incorrect.");
-  if (user.status === "deactivated") throw new HttpError(403, "This account is deactivated.");
+  if (user.status === "deactivated") throw new HttpError(403, deactivatedMessage(user));
   await createSession(res, user.id);
   res.json({ user: await presentUserById(user.id, user) });
 }));
@@ -547,7 +575,7 @@ api.post("/appeals", asyncRoute(async (req, res) => {
   const strikeId = requireFields(req.body).strikeId ? String(req.body.strikeId) : null;
   if (body.length < 10 || body.length > 2000) throw new HttpError(400, "Write at least a few sentences, up to 2000 characters.");
   const open = Number((await one("SELECT COUNT(*) AS n FROM appeals WHERE user_id = ? AND status = 'received'", [user.id])).n);
-  if (open >= 20) throw new HttpError(400, "You already have appeals waiting. The review process is still to be defined.");
+  if (open >= 20) throw new HttpError(400, `You already have appeals waiting. A suspension is pending investigation. ${INVESTIGATION_OUTCOMES}`);
   const decision = await evaluateModeration({ text: body, source: "appeal" });
   await rejectIfBlocked(user, decision, "appeal");
   if (strikeId) {
@@ -614,6 +642,9 @@ api.post("/admin/users/:id/status", asyncRoute(async (req, res) => {
   const status = String(body.status || "");
   const note = String(body.note || "").trim().slice(0, 500);
   if (!ACCOUNT_STATUSES.includes(status)) throw new HttpError(400, "Unknown account state.");
+  if (needsCitation(status) && !note) {
+    throw new HttpError(400, "Enter the cited violation. Restricted and deactivated outcomes require it.");
+  }
   const target = await one("SELECT * FROM users WHERE id = ?", [req.params.id]);
   if (!target) throw new HttpError(404, "That account isn't here.");
   if (target.id === admin.id) throw new HttpError(400, "Change another account, not your own.");
@@ -630,7 +661,7 @@ api.post("/admin/users/:id/status", asyncRoute(async (req, res) => {
     type: "status",
     actorId: null,
     title: `Account ${status}`,
-    body: note || "An account review updated your account state. The detailed policy for this outcome is still to be defined.",
+    body: reviewNotice(status, note),
     href: "/appeals",
   });
   res.json({ ok: true, status });

@@ -50,12 +50,19 @@ export default function Rules() {
   useTitle("Community Rules");
 
   useEffect(() => {
-    const id = location.hash.replace("#", "");
+    const id = decodeURIComponent(location.hash.replace("#", ""));
     if (!id) return undefined;
-    const timer = window.setTimeout(() => {
+    let cancel = false;
+    const scroll = () => {
+      if (cancel) return;
       document.getElementById(id)?.scrollIntoView({ block: "start" });
-    }, 50);
-    return () => window.clearTimeout(timer);
+    };
+    const timers = [0, 60, 350].map((delay) => window.setTimeout(scroll, delay));
+    document.fonts?.ready.then(scroll);
+    return () => {
+      cancel = true;
+      timers.forEach((timer) => window.clearTimeout(timer));
+    };
   }, [location.hash]);
 
   return (

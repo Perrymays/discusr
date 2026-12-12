@@ -23,11 +23,18 @@ export default function Admin() {
   const load = () => api("/api/admin/overview").then(setData).catch((err) => setError(err.message));
   useEffect(() => { load(); }, []);
 
+  const needsCitation = status === "restricted" || status === "deactivated";
+
   const save = async (userId) => {
+    const citation = note.trim();
+    if (needsCitation && !citation) {
+      setError("Enter the cited violation. Restricted and deactivated outcomes require it.");
+      return;
+    }
     setBusy(userId);
     setError("");
     try {
-      await api(`/api/admin/users/${userId}/status`, { method: "POST", body: { status, note } });
+      await api(`/api/admin/users/${userId}/status`, { method: "POST", body: { status, note: citation } });
       setNote("");
       await load();
     } catch (err) {
@@ -42,7 +49,7 @@ export default function Admin() {
       <InnerHeader title="Suspension review" />
       <div className="px-4 py-4">
         <p className={`text-[15px] leading-6 ${ui.muted}`}>
-          This is an operations view for investigating suspensions. Discusr has no human moderator, and this page is not a moderator role. Outcomes after a suspension — reinstated, restricted, deactivated — are still to be defined. The buttons only record the state you choose.
+          This is an operations view for investigating suspensions. Discusr has no human moderator, and this page is not a moderator role. A suspension is pending investigation. It ends in Reinstated (no violation found), Restricted (violation found and cited), or Deactivated (egregious or habitual violations, cited). Restricted and deactivated require the cited violation. Reinstated needs no citation. The button records the outcome you choose.
         </p>
         {error && <p className="mt-3 text-[14px] text-[#9f1239]">{error}</p>}
         <label className="mt-4 grid gap-1 text-[14px] font-semibold">
@@ -52,9 +59,23 @@ export default function Admin() {
           </select>
         </label>
         <label className="mt-3 grid gap-1 text-[14px] font-semibold">
-          Note
-          <input value={note} onChange={(event) => setNote(event.target.value)} className={`rounded-xl border bg-transparent px-3 py-2.5 ${ui.line}`} />
+          {needsCitation ? "Cited violation" : "Note"}
+          <textarea
+            value={note}
+            onChange={(event) => setNote(event.target.value)}
+            required={needsCitation}
+            rows={3}
+            placeholder={needsCitation ? "Cite the violation. This is shown to the account holder." : status === "reinstated" ? "Optional. Reinstated needs no citation." : "Optional"}
+            className={`resize-none rounded-xl border bg-transparent px-3 py-2.5 text-[15px] outline-none focus:border-[#0f6e6b] ${ui.line}`}
+          />
         </label>
+        <p className={`mt-1 text-[13px] leading-5 ${ui.muted}`}>
+          {needsCitation
+            ? "Required. The account holder sees this citation."
+            : status === "reinstated"
+              ? "Reinstated needs no citation."
+              : "Optional."}
+        </p>
         <h2 className="mt-6 text-[16px] font-bold">Accounts</h2>
         <ul className="mt-2 space-y-3">
           {(data?.users || []).map((user) => {
@@ -63,7 +84,11 @@ export default function Admin() {
               <li key={user.id} className={`rounded-2xl border px-3.5 py-3 ${ui.line}`}>
                 <p className="text-[15px] font-bold">{user.name} <span className={`font-medium ${ui.muted}`}>@{user.handle}</span></p>
                 <p className={`text-[13px] ${ui.muted}`}>{user.email} · {user.status}</p>
-                {user.statusNote && <p className="mt-1 text-[13px] leading-5">{user.statusNote}</p>}
+                {user.statusNote && (
+                  <p className="mt-1 whitespace-pre-wrap break-words text-[13px] leading-5">
+                    {(user.status === "restricted" || user.status === "deactivated") ? `Cited violation: ${user.statusNote}` : user.statusNote}
+                  </p>
+                )}
                 {strikes.map((strike) => (
                   <p key={strike.id} className="mt-2 whitespace-pre-wrap break-words rounded-xl bg-[#f7f9f9] px-3 py-2 text-[13px] leading-5 dark:bg-[#16181c]">
                     <span className="font-semibold">{strike.resolvedAt ? "Resolved" : "Open"} · {strike.source}.</span> {strike.reason}

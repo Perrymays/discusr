@@ -87,7 +87,7 @@ export function Signup() {
   useTitle("Sign up");
   const { signup } = useApp();
   const navigate = useNavigate();
-  const [form, setForm] = useState({ name: "", handle: "", email: "", password: "", worldview: "" });
+  const [form, setForm] = useState({ name: "", handle: "", email: "", password: "", worldview: "", ageConfirmed: false });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [verifyUrl, setVerifyUrl] = useState("");
@@ -147,7 +147,20 @@ export function Signup() {
             {WORLDVIEWS.map((option) => <option key={option}>{option}</option>)}
           </select>
         </label>
-        <button type="submit" disabled={busy} className={`mt-2 rounded-full py-3 text-[15px] font-bold ${ui.accentBg} disabled:opacity-50`}>
+        <div className="flex items-start gap-3 pt-1">
+          <input
+            id="age-confirm"
+            type="checkbox"
+            required
+            checked={form.ageConfirmed}
+            onChange={(event) => setForm((current) => ({ ...current, ageConfirmed: event.target.checked }))}
+            className="mt-0.5 h-5 w-5 shrink-0 accent-[#0f6e6b]"
+          />
+          <label htmlFor="age-confirm" className="text-[14px] leading-5">
+            I am at least 16 years old and agree to the Community <Link to="/rules" className={`font-semibold underline ${ui.accent}`}>Rules</Link>
+          </label>
+        </div>
+        <button type="submit" disabled={busy || !form.ageConfirmed} className={`mt-2 rounded-full py-3 text-[15px] font-bold ${ui.accentBg} disabled:opacity-50`}>
           {busy ? "Creating account" : "Sign up"}
         </button>
       </form>
