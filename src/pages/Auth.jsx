@@ -122,6 +122,12 @@ export function Signup() {
 
   return (
     <AuthFrame title="Create your account" lede="Christians, Jews, Muslims, Hindus, Buddhists, Sikhs, Taoists, agnostics, atheists, and everyone else.">
+      <aside className={`mb-5 rounded-2xl border-l-4 border-[#0f6e6b] px-4 py-3.5 ${ui.soft}`}>
+        <p className="text-[15px] leading-6">
+          A place where theology can be discussed without the noise of current events, sports, news and entertainment. We exist for the sole purpose of discussing and sharing one's faith.
+        </p>
+        <Link to="/about" className={`mt-2 inline-block text-[14px] font-semibold hover:underline ${ui.accent}`}>Learn more</Link>
+      </aside>
       <form onSubmit={submit} className="grid gap-3">
         <ErrorNote>{error}</ErrorNote>
         <label className="grid gap-1 text-[14px] font-semibold">
