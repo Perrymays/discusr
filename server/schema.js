@@ -29,7 +29,8 @@ const STATEMENTS = [
     status_note TEXT NOT NULL DEFAULT '',
     is_admin INTEGER NOT NULL DEFAULT 0,
     listed INTEGER NOT NULL DEFAULT 1,
-    gold_seal INTEGER NOT NULL DEFAULT 0
+    gold_seal INTEGER NOT NULL DEFAULT 0,
+    age_confirmed_at TEXT
   )`,
   `CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,
@@ -178,9 +179,14 @@ export async function normalizeFaithTags() {
 export async function migrate() {
   for (const statement of STATEMENTS) await q(statement);
   await ensureColumn("users", "gold_seal", "INTEGER NOT NULL DEFAULT 0");
+  await ensureColumn("users", "age_confirmed_at", "TEXT");
   const existing = await one("SELECT version FROM schema_migrations WHERE version = 1");
   if (!existing) {
     await q("INSERT INTO schema_migrations (version, applied_at) VALUES (1, ?)", [new Date().toISOString()]);
+  }
+  const ageColumn = await one("SELECT version FROM schema_migrations WHERE version = 2");
+  if (!ageColumn) {
+    await q("INSERT INTO schema_migrations (version, applied_at) VALUES (2, ?)", [new Date().toISOString()]);
   }
   await normalizeFaithTags();
 }

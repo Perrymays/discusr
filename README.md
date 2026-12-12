@@ -4,7 +4,7 @@ Discusr is a discussion and debate platform for theology. It is open to every fa
 
 Moderation is done by AI. There is no human moderator role in the product. An operations view exists only to inspect suspensions.
 
-The Discusr Seal is earned from real activity. It cannot be bought. There is no payment path.
+The Discusr Seal is earned from real activity. It cannot be bought. A pricing page lists future post-length plans. There is no payment path.
 
 The live site is https://discusr.com, hosted on Render. Production never creates demo accounts.
 
@@ -59,7 +59,9 @@ npm start
 - Notifications and direct messages
 - In-composer profanity warning. Posting a curse word does not publish it and records a strike. Three active strikes suspend the account
 - Seal progress from account age, clean days, substantive posts, and Well argued marks from other traditions
-- Appeals are stored. What happens to them is still to be defined
+- Appeals are stored. Sending one does not by itself change a strike or a suspension
+- A pricing page at `/pricing` with four post-length plans. Paid plans say coming soon. Nothing is for sale, and the Seal is not part of any plan
+- Sign-up requires confirmation that the person is at least 16 and agrees to the community rules
 - Suspension review at `/admin` for the admin account
 
 ## Environment
@@ -80,7 +82,7 @@ Copy `.env.example` to `.env`. The app reads the process environment. You do not
 | `VIOLENCE_POLICY` | `block`, `strike`, or `suspend` for threats of violence. Default `block` |
 | `QUOTE_EXCEPTION_SCOPE` | `all_traditions` or `church_fathers` |
 | `REINSTATE_RESOLVES_STRIKES` | `1` clears active strikes when ops sets reinstated or active |
-| `RESTRICTED_CAN_POST`, `RESTRICTED_CAN_DM`, `RESTRICTED_CAN_REACT` | Placeholder policy for the restricted state |
+| `RESTRICTED_CAN_POST`, `RESTRICTED_CAN_DM`, `RESTRICTED_CAN_REACT` | What a restricted account can still do after a cited violation |
 | `REQUIRE_EMAIL_VERIFICATION` | `1` blocks posting and messages until the email is verified. In production, when `RESEND_API_KEY` or `EMAIL_WEBHOOK_URL` is set and this variable is unset, posting requires a verified email. The bootstrapped admin is already verified and is exempt. Without a mail provider, verification is not required |
 | `SEAL_ACCOUNT_DAYS`, `SEAL_CLEAN_DAYS`, `SEAL_SUBSTANTIVE_POSTS`, `SEAL_OTHER_TRADITIONS`, `SEAL_MIN_WORDS` | Seal thresholds. Defaults match the progress card: 90, 90, 50, 3, 40 |
 | `EMAIL_FROM` | From address |
@@ -110,7 +112,7 @@ Faith tags are only the main beliefs: Christianity, Judaism, Islam, Hinduism, Bu
 
 ## Account states
 
-`active`, `suspended`, `reinstated`, `restricted`, and `deactivated` all exist. Suspension at the strike limit is automatic. The other transitions are chosen in suspension review. The rules draft still marks reinstated, restricted, and deactivated as "to be defined", so their exact consequences are the env flags above, not a finished policy. Reinstatement does not mean the strike never happened: the Seal still waits out the clean-day window from the strike's date.
+`active`, `suspended`, `reinstated`, `restricted`, and `deactivated` all exist. Suspension at the strike limit is automatic and is pending investigation. The investigation ends in one of three outcomes: reinstated (no violation found), restricted (a violation was found and is cited), or deactivated (an egregious or habitual violation, which is cited). Restricted and deactivated require that citation in suspension review, and the account holder sees it. Reinstated needs no citation. What a restricted account can still do is the env flags above. Reinstatement does not mean the strike never happened: the Seal still waits out the clean-day window from the strike's date.
 
 ## The Seal
 
@@ -145,9 +147,8 @@ The test suite covers profanity, obfuscation, the quote exception, threats, sign
 
 ## Still unfinished
 
-- The written policy for reinstated, restricted, and deactivated is still the placeholder in the community rules. The states and the env flags exist so a later decision can be applied without a rewrite.
-- Appeals are stored and visible to ops. Nothing reviews them. There are no human moderators, and the rules leave the appeals process undefined.
+- Appeals are stored and visible in suspension review. Nothing reviews them automatically. There are no human moderators. Deadlines for an appeal are not set.
 - Without a moderation API key, a quote is allowed or refused from the citation, not from a judgment that the words are a real quotation.
-- Minimum age, copyright takedowns, and strike expiry are still undefined in the rules and are not automated here.
+- Sign-up records that the person confirmed they are at least 16. Copyright takedowns and strike expiry are not automated here.
 - Serious safety cases other than threats of violence are not a separate enforcement system.
 - Sample follower and reaction counts are the real rows in the database, so they are smaller than the illustrative numbers in the old mockup.

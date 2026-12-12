@@ -13,6 +13,7 @@ import Notifications from "./pages/Notifications";
 import PostDetail from "./pages/PostDetail";
 import Profile from "./pages/Profile";
 import Rules from "./pages/Rules";
+import Pricing from "./pages/Pricing";
 import Seal from "./pages/Seal";
 import Settings from "./pages/Settings";
 import Topic from "./pages/Topic";
@@ -49,14 +50,16 @@ function AccountBanner() {
   if (self.status === "restricted") {
     return (
       <p className={`border-b px-4 py-3 text-[14px] leading-5 ${ui.line}`}>
-        This account is restricted. What restricted means in detail is still to be defined.
+        <span className="font-bold">This account is restricted because of a cited violation.</span>
+        {self.statusNote ? <span className="mt-1 block whitespace-pre-wrap break-words">{self.statusNote}</span> : null}
       </p>
     );
   }
   if (self.status === "deactivated") {
     return (
       <p className={`border-b px-4 py-3 text-[14px] leading-5 ${ui.line}`}>
-        This account is deactivated.
+        <span className="font-bold">This account is deactivated because of an egregious or habitual violation.</span>
+        {self.statusNote ? <span className="mt-1 block whitespace-pre-wrap break-words">The violations are cited: {self.statusNote}</span> : null}
       </p>
     );
   }
@@ -90,7 +93,7 @@ function Shell() {
   const { pathname } = useLocation();
   const hideNav = pathname === "/compose";
   const ownScroll = pathname === "/compose" || /^\/messages\/.+/.test(pathname);
-  const hideFab = ownScroll || pathname.startsWith("/post/") || pathname === "/seal";
+  const hideFab = ownScroll || pathname.startsWith("/post/") || pathname === "/seal" || pathname === "/pricing" || pathname === "/rules";
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -143,6 +146,7 @@ export default function App() {
         <Route path="topic/:slug" element={<Topic />} />
         <Route path="profile/:handle" element={<Profile />} />
         <Route path="rules" element={<Rules />} />
+        <Route path="pricing" element={<Pricing />} />
         <Route path="seal" element={<Seal />} />
         <Route element={<RequireAuth />}>
           <Route path="notifications" element={<Notifications />} />

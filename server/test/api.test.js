@@ -18,7 +18,7 @@ delete process.env.ADMIN_EMAIL;
 delete process.env.ADMIN_PASSWORD;
 
 const { createApp } = await import("../app.js");
-const { q } = await import("../db.js");
+const { one, q } = await import("../db.js");
 const { setVisionOverride } = await import("../moderate.js");
 
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
@@ -84,6 +84,7 @@ async function signup(api, extra = {}) {
       email: extra.email || `ada${stamp}@example.com`,
       password: extra.password || "correct-horse",
       worldview: extra.worldview || "Christianity",
+      ageConfirmed: true,
     },
   });
   assert.equal(response.status, 201, JSON.stringify(response.json));
@@ -118,6 +119,8 @@ test("signup, session, logout, and password reset", async () => {
   });
   assert.equal(reset.status, 200);
   assert.equal(reset.json.user.email, created.json.user.email);
+  const confirmed = await one("SELECT age_confirmed_at FROM users WHERE id = ?", [created.json.user.id]);
+  assert.equal(Number.isNaN(Date.parse(confirmed.age_confirmed_at)), false);
 });
 
 test("a curse word strikes, three strikes suspend, and reinstatement is an ops action", async () => {
@@ -146,6 +149,11 @@ test("a curse word strikes, three strikes suspend, and reinstatement is an ops a
   const home = await api.fetch("/api/bootstrap");
   assert.equal(home.json.self.status, "suspended");
   assert.equal(home.json.posts.some((post) => post.text === "this is shit"), false);
+  const suspension = home.json.notifications.find((item) => item.type === "suspension");
+  assert.match(suspension.body, /Reinstated/);
+  assert.match(suspension.body, /Restricted/);
+  assert.match(suspension.body, /Deactivated/);
+  assert.doesNotMatch(suspension.body, /still to be defined/i);
 
   const appeal = await api.fetch("/api/appeals", {
     method: "POST",
@@ -177,8 +185,35 @@ test("a curse word strikes, three strikes suspend, and reinstatement is an ops a
   const afterReview = await api.fetch("/api/bootstrap");
   assert.equal(afterReview.json.self.status, "reinstated");
   assert.equal(afterReview.json.self.strikes, 0);
+  assert.match(afterReview.json.notifications.find((item) => item.type === "status").body, /no violation/i);
   const posted = await api.fetch("/api/posts", { method: "POST", body: { text: "Back to the argument about the vineyard." } });
   assert.equal(posted.status, 201);
+
+  const setStatus = (body) => ops.fetch(`/api/admin/users/${created.json.user.id}/status`, { method: "POST", body });
+  const blank = await setStatus({ status: "restricted", note: "   " });
+  assert.equal(blank.status, 400);
+  assert.match(blank.json.error, /cited violation/i);
+  const emptyDeactivated = await setStatus({ status: "deactivated" });
+  assert.equal(emptyDeactivated.status, 400);
+  const citation = "A threat of violence in a post on 12 December 2026.";
+  const restricted = await setStatus({ status: "restricted", note: citation });
+  assert.equal(restricted.status, 200);
+  const restrictedHome = await api.fetch("/api/bootstrap");
+  assert.equal(restrictedHome.json.self.status, "restricted");
+  assert.equal(restrictedHome.json.self.statusNote, citation);
+  assert.match(restrictedHome.json.notifications.find((item) => item.title === "Account restricted").body, new RegExp(citation));
+  const habitual = "Habitual curse words after two prior restrictions.";
+  const deactivated = await setStatus({ status: "deactivated", note: habitual });
+  assert.equal(deactivated.status, 200);
+  const deactivatedHome = await api.fetch("/api/bootstrap");
+  assert.equal(deactivatedHome.json.self.status, "deactivated");
+  assert.equal(deactivatedHome.json.self.statusNote, habitual);
+  const locked = await client().fetch("/api/auth/login", {
+    method: "POST",
+    body: { email: created.json.user.email, password: "correct-horse" },
+  });
+  assert.equal(locked.status, 403);
+  assert.match(locked.json.error, /Habitual curse words/);
 });
 
 test("attributed quotes, threats, hell, and the word limit", async () => {
@@ -297,6 +332,24 @@ test("avatar upload, follow, reaction, search, and direct messages", async () =>
   const struck = await ada.fetch("/api/bootstrap");
   assert.equal(struck.json.self.strikes, 1);
   assert.equal(adaUser.json.user.handle, struck.json.self.handle);
+});
+
+test("signup rejects an account that does not confirm age 16 and the rules", async () => {
+  const api = client();
+  const missing = await api.fetch("/api/auth/signup", {
+    method: "POST",
+    body: { name: "Young User", handle: "younguser1", email: "young@example.com", password: "correct-horse", worldview: "" },
+  });
+  assert.equal(missing.status, 400);
+  assert.match(missing.json.error, /16/);
+  assert.match(missing.json.error, /Community Rules/);
+  const declined = await api.fetch("/api/auth/signup", {
+    method: "POST",
+    body: { name: "Young User", handle: "younguser2", email: "young2@example.com", password: "correct-horse", worldview: "", ageConfirmed: "yes" },
+  });
+  assert.equal(declined.status, 400);
+  assert.equal(await one("SELECT id FROM users WHERE email = 'young@example.com'"), null);
+  assert.equal(await one("SELECT id FROM users WHERE email = 'young2@example.com'"), null);
 });
 
 test("there is no payment path", async () => {

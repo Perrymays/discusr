@@ -72,20 +72,20 @@ test("reserved names, faith tags, posting speed, and the gold seal stay server-e
   const api = client();
   const reserved = await api.fetch("/api/auth/signup", {
     method: "POST",
-    body: { name: "Discusr Admin", handle: "adaokname", email: "reserved-name@example.com", password: "correct-horse", worldview: "Christianity" },
+    body: { name: "Discusr Admin", handle: "adaokname", email: "reserved-name@example.com", password: "correct-horse", worldview: "Christianity", ageConfirmed: true },
   });
   assert.equal(reserved.status, 400);
   assert.match(reserved.json.error, /reserved/i);
   const handle = await api.fetch("/api/auth/signup", {
     method: "POST",
-    body: { name: "Ada Lovelace", handle: "adm1n", email: "reserved-handle@example.com", password: "correct-horse", worldview: "" },
+    body: { name: "Ada Lovelace", handle: "adm1n", email: "reserved-handle@example.com", password: "correct-horse", worldview: "", ageConfirmed: true },
   });
   assert.equal(handle.status, 400);
   assert.match(handle.json.error, /reserved/i);
 
   const created = await api.fetch("/api/auth/signup", {
     method: "POST",
-    body: { name: "Faith Tester", handle: "faithtester", email: "faith-tester@example.com", password: "correct-horse", worldview: "Islam" },
+    body: { name: "Faith Tester", handle: "faithtester", email: "faith-tester@example.com", password: "correct-horse", worldview: "Islam", ageConfirmed: true },
   });
   assert.equal(created.status, 201, JSON.stringify(created.json));
   const subgroup = await api.fetch("/api/me", { method: "PATCH", body: { worldview: "Islam · Sunni" } });

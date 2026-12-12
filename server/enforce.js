@@ -1,6 +1,6 @@
 import { q, one, transaction } from "./db.js";
 import { newId, nowIso } from "./ids.js";
-import { policy } from "./policy.js";
+import { INVESTIGATION_OUTCOMES, policy } from "./policy.js";
 
 export async function notify({ userId, type, actorId = null, postId = null, title, body = "", href = "" }) {
   if (!userId || userId === actorId) return;
@@ -35,7 +35,7 @@ export async function forceSuspend(user, reason) {
     userId: user.id,
     type: "suspension",
     title: "Account suspended",
-    body: "Your account is suspended pending investigation. You can submit an appeal. What happens after that is still to be defined.",
+    body: `Your account is suspended pending investigation. ${INVESTIGATION_OUTCOMES} You can submit an appeal.`,
     href: "/appeals",
   });
   await event(user.id, user.id, "suspended", reason);
@@ -88,7 +88,7 @@ export async function recordStrikes(user, { source, excerpts, reason, kind }) {
             newId(),
             fresh.id,
             "Account suspended",
-            "Reaching the strike limit suspends the account pending investigation. You can appeal. The outcome is still to be defined.",
+            `Reaching the strike limit suspends the account pending investigation. ${INVESTIGATION_OUTCOMES} You can appeal.`,
             nowIso(),
           ],
         );

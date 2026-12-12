@@ -55,6 +55,12 @@ export const policy = {
 
 export const ACCOUNT_STATUSES = ["active", "suspended", "reinstated", "restricted", "deactivated"];
 
+export const INVESTIGATION_OUTCOMES = "The investigation ends in one of three outcomes: Reinstated (no violation found), Restricted (violation found and cited), or Deactivated (egregious or habitual violations, cited).";
+
+export function needsCitation(status) {
+  return status === "restricted" || status === "deactivated";
+}
+
 export function sealLimits() {
   return {
     accountDays: policy.seal.accountDays,

@@ -7,6 +7,7 @@ import {
   Home,
   Mail,
   PenLine,
+  CircleDollarSign,
   ScrollText,
   Search,
   Settings,
@@ -30,6 +31,7 @@ const mainNav = [
   { to: "/profile", label: "Profile", icon: UserRound, profile: true },
   { to: "/seal", label: "The Seal", icon: SealMark },
   { to: "/rules", label: "Rules", icon: ScrollText },
+  { to: "/pricing", label: "Pricing", icon: CircleDollarSign },
   { to: "/settings", label: "Settings", icon: Settings },
 ];
 
@@ -234,6 +236,7 @@ export function RightRail() {
         <nav className="flex flex-wrap gap-x-3 gap-y-1">
           <Link to="/seal" className="hover:underline">The Seal</Link>
           <Link to="/rules" className="hover:underline">Rules</Link>
+          <Link to="/pricing" className="hover:underline">Pricing</Link>
           <Link to="/rules#clean-language" className="hover:underline">Strikes</Link>
           <Link to="/rules#appeals" className="hover:underline">Appeals</Link>
           <Link to="/settings" className="hover:underline">Settings</Link>
@@ -274,6 +277,7 @@ export function Drawer() {
     { to: "/bookmarks", label: "Bookmarks", icon: Bookmark },
     { to: "/seal", label: "The Seal", icon: SealMark },
     { to: "/rules", label: "Rules", icon: ScrollText },
+    { to: "/pricing", label: "Pricing", icon: CircleDollarSign },
     { to: "/settings", label: "Settings", icon: Settings },
   ];
 

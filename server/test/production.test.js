@@ -125,6 +125,8 @@ test("production boot removes demo accounts, keeps real content, and creates the
     assert.equal(body.user.sealGold, true);
     assert.equal(body.user.seal, false);
     assert.equal(body.user.photo, "/seal-gold.png");
+    assert.equal((await one("SELECT age_confirmed_at AS n FROM users WHERE email = 'owner@example.com'")).n, null);
+    assert.equal((await one("SELECT age_confirmed_at AS n FROM users WHERE email = 'real1@example.com'")).n, null);
     assert.equal((await fetch(base + "/api/admin/overview", { headers: { cookie } })).status, 200);
     const boot = await (await fetch(base + "/api/bootstrap")).json();
     const visible = boot.users.find((user) => user.handle === "discusr");
@@ -151,6 +153,7 @@ test("production boot removes demo accounts, keeps real content, and creates the
         email: "plain@example.com",
         password: "correct-horse",
         worldview: "Christianity",
+        ageConfirmed: true,
       }),
     });
     assert.equal(stolen.status, 400);
