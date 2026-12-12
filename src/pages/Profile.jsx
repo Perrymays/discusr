@@ -7,13 +7,13 @@ import { FollowButton } from "../components/FollowButton";
 import { PostCard } from "../components/PostCard";
 import { SealProgress, UserSeal } from "../components/Seal";
 import { useTitle } from "../useTitle";
-import { cx, formatCount, ui } from "../lib";
+import { cx, formatCount, profileEntries, ui } from "../lib";
 import { userByHandle } from "../lib";
 import { useApp } from "../state";
 
 export default function Profile() {
   const { handle } = useParams();
-  const { users, posts, showFaithTag, self, startConversation, pushToast, sealLimits } = useApp();
+  const { users, posts, boosts, showFaithTag, self, startConversation, pushToast, sealLimits } = useApp();
   const navigate = useNavigate();
   const user = userByHandle(users, handle);
   const [params, setParams] = useSearchParams();
@@ -31,9 +31,7 @@ export default function Profile() {
   }
 
   const showTag = user.isSelf ? showFaithTag : true;
-  const list = posts
-    .filter((post) => post.authorId === user.id && (tab === "replies" ? post.replyToId : !post.replyToId))
-    .sort((a, b) => b.sort - a.sort);
+  const list = profileEntries({ posts, boosts, user, tab });
 
   return (
     <div>
@@ -143,7 +141,7 @@ export default function Profile() {
           {tab === "replies" ? "No replies yet." : "No posts yet."}
         </p>
       ) : (
-        list.map((post) => <PostCard key={post.id} post={post} />)
+        list.map((item) => <PostCard key={item.key} post={item.post} boostBy={item.boostBy} />)
       )}
       {editing && user.isSelf && <EditProfile onClose={() => setEditing(false)} />}
     </div>

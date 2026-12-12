@@ -73,6 +73,8 @@ export async function removeDemoAccounts() {
     const doomedIds = [...doomed];
     if (doomedIds.length) {
       const inDoomed = placeholders(doomedIds);
+      await q("DELETE FROM boosts WHERE post_id IN (" + inDoomed + ")", doomedIds);
+      await q("UPDATE users SET pinned_post_id = NULL WHERE pinned_post_id IN (" + inDoomed + ")", doomedIds);
       await q("DELETE FROM reactions WHERE post_id IN (" + inDoomed + ")", doomedIds);
       await q("DELETE FROM notifications WHERE post_id IN (" + inDoomed + ")", doomedIds);
       await q("DELETE FROM posts WHERE id IN (" + inDoomed + ")", doomedIds);
@@ -97,6 +99,8 @@ export async function removeDemoAccounts() {
     await q("DELETE FROM messages WHERE sender_id IN (" + inDemo + ")", demoIds);
 
     await q("DELETE FROM reactions WHERE user_id IN (" + inDemo + ")", demoIds);
+    await q("DELETE FROM boosts WHERE user_id IN (" + inDemo + ")", demoIds);
+    await q("UPDATE users SET pinned_post_id = NULL WHERE pinned_post_id IN (SELECT id FROM posts WHERE author_id IN (" + inDemo + "))", demoIds);
     await q("DELETE FROM follows WHERE follower_id IN (" + inDemo + ") OR followee_id IN (" + inDemo + ")", [...demoIds, ...demoIds]);
     await q("DELETE FROM notifications WHERE user_id IN (" + inDemo + ")", demoIds);
     await q("UPDATE notifications SET actor_id = NULL WHERE actor_id IN (" + inDemo + ")", demoIds);

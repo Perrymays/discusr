@@ -6,6 +6,7 @@ const AppContext = createContext(null);
 const EMPTY = {
   users: [],
   posts: [],
+  boosts: [],
   notifications: [],
   conversations: [],
   sealLimits: { accountDays: 90, cleanDays: 90, posts: 50, traditions: 3, minWords: 40 },
@@ -15,6 +16,7 @@ const EMPTY = {
 export function AppProvider({ children }) {
   const [users, setUsers] = useState(EMPTY.users);
   const [posts, setPosts] = useState(EMPTY.posts);
+  const [boosts, setBoosts] = useState(EMPTY.boosts);
   const [notifications, setNotifications] = useState(EMPTY.notifications);
   const [conversations, setConversations] = useState(EMPTY.conversations);
   const [sealLimits, setSealLimits] = useState(EMPTY.sealLimits);
@@ -41,6 +43,7 @@ export function AppProvider({ children }) {
     const data = await api("/api/bootstrap");
     setUsers(data.users || []);
     setPosts(data.posts || []);
+    setBoosts(data.boosts || []);
     setNotifications(data.notifications || []);
     setConversations(data.conversations || []);
     setSealLimits(data.sealLimits || EMPTY.sealLimits);
@@ -107,6 +110,7 @@ export function AppProvider({ children }) {
   const value = useMemo(() => ({
     users,
     posts,
+    boosts,
     notifications,
     conversations,
     theme,
@@ -161,6 +165,40 @@ export function AppProvider({ children }) {
       replacePost(data.post);
       pushToast(data.post.bookmarked ? "Saved to Bookmarks" : "Removed from Bookmarks");
       return data;
+    }),
+    toggleBoost: (id) => guarded(async () => {
+      const data = await api(`/api/posts/${id}/boost`, { method: "POST", body: {} });
+      replacePost(data.post);
+      const me = selfRef.current?.id;
+      setBoosts((prev) => {
+        const without = prev.filter((boost) => !(boost.userId === me && boost.postId === id));
+        return data.boost ? [data.boost, ...without] : without;
+      });
+      pushToast(data.boost ? "Boosted" : "Boost removed");
+      return data;
+    }),
+    togglePin: (id) => guarded(async () => {
+      const data = await api(`/api/posts/${id}/pin`, { method: "POST", body: {} });
+      setPosts((prev) => prev.map((item) => {
+        if (item.id === data.post.id) return data.post;
+        if (data.unpinnedId && item.id === data.unpinnedId) return { ...item, pinned: false };
+        if (data.post.pinned && item.authorId === data.post.authorId && item.pinned) return { ...item, pinned: false };
+        return item;
+      }));
+      pushToast(data.post.pinned ? "Pinned to your profile" : "Unpinned");
+      return data;
+    }),
+    editPost: (id, text) => guarded(async () => {
+      const data = await api(`/api/posts/${id}`, { method: "PATCH", body: { text } });
+      replacePost(data.post);
+      return data;
+    }),
+    deletePost: (id) => guarded(async () => {
+      await api(`/api/posts/${id}`, { method: "DELETE" });
+      setPosts((prev) => prev.filter((post) => post.id !== id));
+      setBoosts((prev) => prev.filter((boost) => boost.postId !== id));
+      pushToast("Post deleted");
+      return { ok: true };
     }),
     updateSelf: (patch) => guarded(async () => {
       const data = await api("/api/me", { method: "PATCH", body: patch });
@@ -220,7 +258,7 @@ export function AppProvider({ children }) {
       return data.id;
     },
   }), [
-    users, posts, notifications, conversations, theme, showFaithTag, drawerOpen, toasts,
+    users, posts, boosts, notifications, conversations, theme, showFaithTag, drawerOpen, toasts,
     self, ready, sealLimits, strikeLimit, pushToast, refresh, setShowFaithTag, guarded, replacePost,
   ]);
 

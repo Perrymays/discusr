@@ -231,3 +231,11 @@ export function countChars(text) {
 }
 
 export const FREE_WORD_LIMIT = 300;
+
+// Paid plans on the pricing page are not assigned yet, so every author
+// uses today's posting cap: this many characters, and FREE_WORD_LIMIT words.
+export const POST_CHAR_LIMIT = 8000;
+
+export function postLimits() {
+  return { characters: POST_CHAR_LIMIT, words: FREE_WORD_LIMIT };
+}

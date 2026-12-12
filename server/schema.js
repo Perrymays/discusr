@@ -30,7 +30,8 @@ const STATEMENTS = [
     is_admin INTEGER NOT NULL DEFAULT 0,
     listed INTEGER NOT NULL DEFAULT 1,
     gold_seal INTEGER NOT NULL DEFAULT 0,
-    age_confirmed_at TEXT
+    age_confirmed_at TEXT,
+    pinned_post_id TEXT
   )`,
   `CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,
@@ -64,7 +65,8 @@ const STATEMENTS = [
     word_count INTEGER NOT NULL DEFAULT 0,
     listed INTEGER NOT NULL DEFAULT 1,
     removed INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    edited_at TEXT
   )`,
   `CREATE TABLE IF NOT EXISTS reactions (
     user_id TEXT NOT NULL,
@@ -152,6 +154,14 @@ const STATEMENTS = [
     created_at TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS photo_reviews_user ON photo_reviews (user_id, created_at)`,
+  `CREATE TABLE IF NOT EXISTS boosts (
+    user_id TEXT NOT NULL,
+    post_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, post_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS boosts_post ON boosts (post_id)`,
+  `CREATE INDEX IF NOT EXISTS boosts_user ON boosts (user_id, created_at)`,
 ];
 
 async function ensureColumn(table, column, definition) {
@@ -180,6 +190,8 @@ export async function migrate() {
   for (const statement of STATEMENTS) await q(statement);
   await ensureColumn("users", "gold_seal", "INTEGER NOT NULL DEFAULT 0");
   await ensureColumn("users", "age_confirmed_at", "TEXT");
+  await ensureColumn("users", "pinned_post_id", "TEXT");
+  await ensureColumn("posts", "edited_at", "TEXT");
   const existing = await one("SELECT version FROM schema_migrations WHERE version = 1");
   if (!existing) {
     await q("INSERT INTO schema_migrations (version, applied_at) VALUES (1, ?)", [new Date().toISOString()]);
@@ -187,6 +199,10 @@ export async function migrate() {
   const ageColumn = await one("SELECT version FROM schema_migrations WHERE version = 2");
   if (!ageColumn) {
     await q("INSERT INTO schema_migrations (version, applied_at) VALUES (2, ?)", [new Date().toISOString()]);
+  }
+  const postActions = await one("SELECT version FROM schema_migrations WHERE version = 3");
+  if (!postActions) {
+    await q("INSERT INTO schema_migrations (version, applied_at) VALUES (3, ?)", [new Date().toISOString()]);
   }
   await normalizeFaithTags();
 }

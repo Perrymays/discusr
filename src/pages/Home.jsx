@@ -3,19 +3,16 @@ import { Logo } from "../components/Logo";
 import { MenuButton } from "../components/Chrome";
 import { PostCard } from "../components/PostCard";
 import { useTitle } from "../useTitle";
-import { cx, ui } from "../lib";
+import { cx, timelineEntries, ui } from "../lib";
 import { useApp } from "../state";
 
 export default function Home() {
   useTitle("Home");
   const [params, setParams] = useSearchParams();
   const tab = params.get("tab") === "following" ? "following" : "latest";
-  const { posts, users, self } = useApp();
+  const { posts, boosts, users, self } = useApp();
   const followed = new Set(users.filter((user) => user.followedByMe || user.isSelf).map((user) => user.id));
-  const feed = posts
-    .filter((post) => !post.replyToId)
-    .filter((post) => tab === "latest" || followed.has(post.authorId))
-    .sort((a, b) => b.sort - a.sort);
+  const feed = timelineEntries({ posts, boosts, users, tab, followedIds: followed });
 
   return (
     <div>
@@ -55,7 +52,7 @@ export default function Home() {
           {self ? "Follow a few people and their posts will gather here. Beliefs aren't ranked. You choose who you read." : "Log in and follow a few people. Beliefs aren't ranked. You choose who you read."}
         </p>
       ) : (
-        feed.map((post) => <PostCard key={post.id} post={post} />)
+        feed.map((item) => <PostCard key={item.key} post={item.post} boostBy={item.boostBy} />)
       )}
     </div>
   );
