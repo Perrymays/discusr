@@ -1,13 +1,13 @@
 import { Router } from "express";
 import { config, devExtras, isPostgres } from "./config.js";
-import { one, q } from "./db.js";
+import { one, q, transaction } from "./db.js";
 import { applyDecision } from "./enforce.js";
 import { notify } from "./enforce.js";
 import { HttpError, assertSameOrigin, asyncRoute, clientIp, rateLimit } from "./http.js";
 import { bannerFor, colorFor, initialsFor, newId, nowIso, sha256 } from "./ids.js";
 import { sendMail } from "./mail.js";
 import { evaluateAvatar, evaluateModeration, PENDING_PHOTO_MESSAGE, PHOTO_REJECTION } from "./moderate.js";
-import { FREE_WORD_LIMIT, countWords, hasProfanity } from "../src/moderation.js";
+import { FREE_WORD_LIMIT, POST_CHAR_LIMIT, countWords, hasProfanity } from "../src/moderation.js";
 import { FAITH_TAGS } from "../src/faith.js";
 import { isPlatformAdmin, isReservedIdentity, RESERVED_NAME_MESSAGE } from "./names.js";
 import { hashPassword, verifyPassword } from "./passwords.js";
@@ -64,6 +64,20 @@ async function requireUser(req) {
   if (!user) throw new HttpError(401, "Log in to continue.");
   if (user.status === "deactivated") throw new HttpError(403, deactivatedMessage(user));
   return user;
+}
+
+function isDiscusrAdmin(user) {
+  return Number(user?.is_admin) === 1 && Number(user?.gold_seal) === 1;
+}
+
+function cleanPostText(value) {
+  return String(value || "").replace(/\u0000/g, "").trim();
+}
+
+// Same cap a new post uses. Paid plans are not assigned, so this is every author's plan.
+function assertPostLength(text) {
+  if (!text) throw new HttpError(400, "Write something first.");
+  if (text.length > POST_CHAR_LIMIT) throw new HttpError(400, "That post is too long.");
 }
 
 function assertCan(user, key) {
@@ -372,12 +386,11 @@ api.post("/posts", asyncRoute(async (req, res) => {
     throw new HttpError(429, "You've reached the posting limit for this hour. Try again a little later.");
   }
   const body = requireFields(req.body);
-  const text = String(body.text || "").replace(/\u0000/g, "").trim();
+  const text = cleanPostText(body.text);
   const source = body.source && typeof body.source === "object" ? body.source : null;
   const quote = source ? String(source.text || "").trim() : "";
   const citation = source ? String(source.citation || "").trim() : "";
-  if (!text) throw new HttpError(400, "Write something first.");
-  if (text.length > 8000) throw new HttpError(400, "That post is too long.");
+  assertPostLength(text);
   if (quote && !citation) throw new HttpError(400, "Add who said it, or where it is from.");
   if (quote.length > 2000 || citation.length > 200) throw new HttpError(400, "That quotation is too long.");
   const decision = await evaluateModeration({ text, quote, citation, source: body.replyToId ? "reply" : "post" });
@@ -454,6 +467,95 @@ api.post("/posts/:id/react", asyncRoute(async (req, res) => {
     }
   }
   res.json({ post: await presentPostById(post.id, user.id) });
+}));
+
+api.patch("/posts/:id", asyncRoute(async (req, res) => {
+  const user = await requireUser(req);
+  assertCan(user, "canPost");
+  const post = await one("SELECT * FROM posts WHERE id = ? AND removed = 0 AND listed = 1", [req.params.id]);
+  if (!post) throw new HttpError(404, "That post isn't here.");
+  if (post.author_id !== user.id) throw new HttpError(403, "You can edit your own posts.");
+  const text = cleanPostText(requireFields(req.body).text);
+  assertPostLength(text);
+  if (text === post.body) {
+    res.json({ post: await presentPostById(post.id, user.id) });
+    return;
+  }
+  const source = post.reply_to_id ? "reply" : "post";
+  const decision = await evaluateModeration({
+    text,
+    quote: post.quote_text || "",
+    citation: post.quote_citation || "",
+    source,
+  });
+  await rejectIfBlocked(user, decision, source);
+  if (countWords(text) > FREE_WORD_LIMIT) {
+    throw new HttpError(400, `Free posts stop at ${FREE_WORD_LIMIT} words.`);
+  }
+  const editedAt = nowIso();
+  await q(
+    "UPDATE posts SET body = ?, word_count = ?, edited_at = ? WHERE id = ?",
+    [text, countWords(text), editedAt, post.id],
+  );
+  res.json({ post: await presentPostById(post.id, user.id) });
+}));
+
+api.delete("/posts/:id", asyncRoute(async (req, res) => {
+  const user = await requireUser(req);
+  const post = await one("SELECT * FROM posts WHERE id = ? AND removed = 0", [req.params.id]);
+  if (!post) throw new HttpError(404, "That post isn't here.");
+  if (post.author_id !== user.id && !isDiscusrAdmin(user)) {
+    throw new HttpError(403, "You can delete your own posts.");
+  }
+  await transaction(async () => {
+    await q("UPDATE posts SET removed = 1 WHERE id = ?", [post.id]);
+    await q("DELETE FROM boosts WHERE post_id = ?", [post.id]);
+    await q("UPDATE users SET pinned_post_id = NULL WHERE pinned_post_id = ?", [post.id]);
+  });
+  res.json({ ok: true, id: post.id });
+}));
+
+api.post("/posts/:id/boost", asyncRoute(async (req, res) => {
+  const user = await requireUser(req);
+  assertCan(user, "canReact");
+  const post = await one("SELECT * FROM posts WHERE id = ? AND removed = 0 AND listed = 1", [req.params.id]);
+  if (!post) throw new HttpError(404, "That post isn't here.");
+  const existing = await one("SELECT created_at FROM boosts WHERE user_id = ? AND post_id = ?", [user.id, post.id]);
+  let boost = null;
+  if (existing) {
+    await q("DELETE FROM boosts WHERE user_id = ? AND post_id = ?", [user.id, post.id]);
+  } else {
+    const created = nowIso();
+    await q("INSERT INTO boosts (user_id, post_id, created_at) VALUES (?, ?, ?)", [user.id, post.id, created]);
+    boost = { userId: user.id, postId: post.id, sort: new Date(created).getTime() };
+    await notify({
+      userId: post.author_id,
+      type: "boost",
+      actorId: user.id,
+      postId: post.id,
+      title: `${user.name} boosted your post`,
+      body: post.body.slice(0, 180),
+      href: `/post/${post.root_id}`,
+    });
+  }
+  res.json({ post: await presentPostById(post.id, user.id), boost });
+}));
+
+api.post("/posts/:id/pin", asyncRoute(async (req, res) => {
+  const user = await requireUser(req);
+  const post = await one("SELECT * FROM posts WHERE id = ? AND removed = 0 AND listed = 1", [req.params.id]);
+  if (!post) throw new HttpError(404, "That post isn't here.");
+  if (post.author_id !== user.id) throw new HttpError(403, "You can pin your own posts.");
+  const current = await one("SELECT pinned_post_id FROM users WHERE id = ?", [user.id]);
+  const previous = current?.pinned_post_id || null;
+  let unpinnedId = null;
+  if (previous === post.id) {
+    await q("UPDATE users SET pinned_post_id = NULL WHERE id = ?", [user.id]);
+  } else {
+    await q("UPDATE users SET pinned_post_id = ? WHERE id = ?", [post.id, user.id]);
+    if (previous) unpinnedId = previous;
+  }
+  res.json({ post: await presentPostById(post.id, user.id), unpinnedId });
 }));
 
 api.post("/follows/:id", asyncRoute(async (req, res) => {

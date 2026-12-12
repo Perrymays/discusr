@@ -25,12 +25,19 @@ async function loadGraph(viewerId) {
   const userRows = await q("SELECT * FROM users");
   const postRows = await q("SELECT * FROM posts WHERE removed = 0");
   const reactionRows = await q("SELECT user_id, post_id, kind FROM reactions");
+  const boostRows = await q("SELECT user_id, post_id, created_at FROM boosts");
   const followRows = await q("SELECT follower_id, followee_id FROM follows");
   const strikeRows = await q("SELECT user_id, created_at, resolved_at FROM strikes");
 
   const counts = { like: new Map(), repost: new Map(), bookmark: new Map(), well_argued: new Map() };
   const mine = { like: new Set(), repost: new Set(), bookmark: new Set(), well_argued: new Set() };
   const wellByPost = new Map();
+  const boostCount = new Map();
+  const boostedByMe = new Set();
+  for (const boost of boostRows) {
+    boostCount.set(boost.post_id, (boostCount.get(boost.post_id) || 0) + 1);
+    if (viewerId && boost.user_id === viewerId) boostedByMe.add(boost.post_id);
+  }
   for (const reaction of reactionRows) {
     if (!counts[reaction.kind]) continue;
     counts[reaction.kind].set(reaction.post_id, (counts[reaction.kind].get(reaction.post_id) || 0) + 1);
@@ -62,10 +69,18 @@ async function loadGraph(viewerId) {
   }
 
   const postsByAuthor = new Map();
+  const livePostIds = new Set();
   for (const post of postRows) {
+    livePostIds.add(post.id);
     const list = postsByAuthor.get(post.author_id) || [];
     list.push(post);
     postsByAuthor.set(post.author_id, list);
+  }
+  const pinnedByAuthor = new Map();
+  for (const user of userRows) {
+    if (user.pinned_post_id && livePostIds.has(user.pinned_post_id)) {
+      pinnedByAuthor.set(user.id, user.pinned_post_id);
+    }
   }
 
   const traditionByUser = new Map(userRows.map((user) => [user.id, user.tradition || ""]));
@@ -74,6 +89,10 @@ async function loadGraph(viewerId) {
     postRows,
     counts,
     mine,
+    boostRows,
+    boostCount,
+    boostedByMe,
+    pinnedByAuthor,
     wellByPost,
     followerCount,
     followingCount,
@@ -166,10 +185,14 @@ export function presentPost(post, viewerId, graph) {
     reposts: graph.counts.repost.get(id) || 0,
     bookmarks: graph.counts.bookmark.get(id) || 0,
     wellArgued: graph.counts.well_argued.get(id) || 0,
+    boosts: graph.boostCount.get(id) || 0,
     liked: graph.mine.like.has(id),
     reposted: graph.mine.repost.has(id),
     bookmarked: graph.mine.bookmark.has(id),
     wellArguedByMe: graph.mine.well_argued.has(id),
+    boosted: graph.boostedByMe.has(id),
+    edited: Boolean(post.edited_at),
+    pinned: graph.pinnedByAuthor.get(post.author_id) === id,
     replyToId: post.reply_to_id,
     rootId: post.root_id,
     topicSlug: post.topic_slug,
@@ -232,12 +255,21 @@ export async function bootstrapFor(viewer) {
     .filter((post) => on(post.listed))
     .map((post) => presentPost(post, viewer?.id || null, graph))
     .sort((a, b) => b.sort - a.sort);
+  const visibleIds = new Set(posts.map((post) => post.id));
+  const boosts = graph.boostRows
+    .filter((row) => visibleIds.has(row.post_id))
+    .map((row) => ({
+      userId: row.user_id,
+      postId: row.post_id,
+      sort: new Date(row.created_at).getTime(),
+    }));
   const self = viewer ? presentUser(graph.userRows.find((user) => user.id === viewer.id), viewer, graph) : null;
   const users = self && !visibleUsers.some((user) => user.id === self.id) ? [self, ...visibleUsers] : visibleUsers;
   return {
     self,
     users,
     posts,
+    boosts,
     notifications: viewer ? await loadNotifications(viewer.id) : [],
     conversations: viewer ? await loadConversations(viewer.id) : [],
     sealLimits: sealLimits(),
