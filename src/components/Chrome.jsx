@@ -8,6 +8,7 @@ import {
   Mail,
   PenLine,
   CircleDollarSign,
+  Info,
   ScrollText,
   Search,
   Settings,
@@ -30,6 +31,7 @@ const mainNav = [
   { to: "/bookmarks", label: "Bookmarks", icon: Bookmark },
   { to: "/profile", label: "Profile", icon: UserRound, profile: true },
   { to: "/seal", label: "The Seal", icon: SealMark },
+  { to: "/about", label: "About", icon: Info },
   { to: "/rules", label: "Rules", icon: ScrollText },
   { to: "/pricing", label: "Pricing", icon: CircleDollarSign },
   { to: "/settings", label: "Settings", icon: Settings },
@@ -235,6 +237,7 @@ export function RightRail() {
       <footer className={`mt-4 space-y-1 px-2 pb-6 text-[13px] ${ui.muted}`}>
         <nav className="flex flex-wrap gap-x-3 gap-y-1">
           <Link to="/seal" className="hover:underline">The Seal</Link>
+          <Link to="/about" className="hover:underline">About</Link>
           <Link to="/rules" className="hover:underline">Rules</Link>
           <Link to="/pricing" className="hover:underline">Pricing</Link>
           <Link to="/rules#clean-language" className="hover:underline">Strikes</Link>
@@ -276,6 +279,7 @@ export function Drawer() {
     { to: `/profile/${self.handle}`, label: "Profile", icon: UserRound },
     { to: "/bookmarks", label: "Bookmarks", icon: Bookmark },
     { to: "/seal", label: "The Seal", icon: SealMark },
+    { to: "/about", label: "About", icon: Info },
     { to: "/rules", label: "Rules", icon: ScrollText },
     { to: "/pricing", label: "Pricing", icon: CircleDollarSign },
     { to: "/settings", label: "Settings", icon: Settings },

@@ -12,6 +12,7 @@ import NotFound from "./pages/NotFound";
 import Notifications from "./pages/Notifications";
 import PostDetail from "./pages/PostDetail";
 import Profile from "./pages/Profile";
+import About from "./pages/About";
 import Rules from "./pages/Rules";
 import Pricing from "./pages/Pricing";
 import Seal from "./pages/Seal";
@@ -93,7 +94,7 @@ function Shell() {
   const { pathname } = useLocation();
   const hideNav = pathname === "/compose";
   const ownScroll = pathname === "/compose" || /^\/messages\/.+/.test(pathname);
-  const hideFab = ownScroll || pathname.startsWith("/post/") || pathname === "/seal" || pathname === "/pricing" || pathname === "/rules";
+  const hideFab = ownScroll || pathname.startsWith("/post/") || pathname === "/seal" || pathname === "/pricing" || pathname === "/rules" || pathname === "/about";
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -145,6 +146,7 @@ export default function App() {
         <Route path="explore" element={<Explore />} />
         <Route path="topic/:slug" element={<Topic />} />
         <Route path="profile/:handle" element={<Profile />} />
+        <Route path="about" element={<About />} />
         <Route path="rules" element={<Rules />} />
         <Route path="pricing" element={<Pricing />} />
         <Route path="seal" element={<Seal />} />
