@@ -6,7 +6,7 @@ Moderation is done by AI. There is no human moderator role in the product. An op
 
 The Discusr Seal is earned from real activity. It cannot be bought. There is no payment path.
 
-This repository is not live. Do not deploy it or point a domain at it until Michael E. Perry has tested it.
+The live site is https://discusr.com, hosted on Render. Production never creates demo accounts.
 
 ## Stack
 
@@ -26,6 +26,8 @@ npm run dev
 
 Open [http://localhost:5173](http://localhost:5173). The first boot creates `data/discusr.db`, seeds sample people and posts, and prints a sample login.
 
+The sample logins below are for **local development only**. They are never created when `NODE_ENV=production`, and a production boot deletes any that an earlier deploy created.
+
 ```text
 elenavoss@discusr.example
 discusr-demo
@@ -38,7 +40,7 @@ ops@discusr.example
 discusr-demo
 ```
 
-Change `SEED_PASSWORD` before any shared database. Delete `data/discusr.db` and run `npm run seed` to seed again. `npm run seed -- --force` wipes local data first and refuses to run when `NODE_ENV=production`.
+`SEED_PASSWORD` only changes these local sample accounts. Delete `data/discusr.db` and run `npm run seed` to seed again. `npm run seed -- --force` wipes local data first and refuses to run when `NODE_ENV=production`.
 
 ```bash
 npm test
@@ -58,7 +60,7 @@ npm start
 - In-composer profanity warning. Posting a curse word does not publish it and records a strike. Three active strikes suspend the account
 - Seal progress from account age, clean days, substantive posts, and Well argued marks from other traditions
 - Appeals are stored. What happens to them is still to be defined
-- Suspension review at `/admin` for an ops account
+- Suspension review at `/admin` for the admin account
 
 ## Environment
 
@@ -71,7 +73,8 @@ Copy `.env.example` to `.env`. The app reads the process environment. You do not
 | `DATABASE_URL` | Postgres connection string. If it is unset, SQLite is used |
 | `DATABASE_SSL` | Set to `require` for managed Postgres |
 | `DISCUSR_DB` | SQLite file path |
-| `SEED_PASSWORD` | Password for the sample accounts |
+| `SEED_PASSWORD` | Password for the local development sample accounts. Ignored in production |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Private admin login. When both are set, startup creates or updates that account as an admin (display name "Discusr Admin", handle @discusr). If either is missing, no admin is created. The password must be 8 to 200 characters and is never logged |
 | `SESSION_DAYS` | Session lifetime |
 | `STRIKE_LIMIT` | Active strikes before suspension. Default `3` |
 | `VIOLENCE_POLICY` | `block`, `strike`, or `suspend` for threats of violence. Default `block` |
@@ -104,7 +107,9 @@ Sample sealed members meet those counts because the seed includes older substant
 
 ## Deploying later
 
-Do not deploy this, and do not attach a domain, until it has been tested. When that time comes, the Dockerfile builds the client and runs `node server/index.js`. Put the app behind one Node service and a managed Postgres database. Set `NODE_ENV=production`, `APP_URL`, `DATABASE_URL`, `DATABASE_SSL=require`, a private `SEED_PASSWORD` only if you intentionally seed, and the mail and storage variables you actually use.
+Do not deploy this, and do not attach a domain, until it has been tested. When that time comes, the Dockerfile builds the client and runs `node server/index.js`. Put the app behind one Node service and a managed Postgres database. Set `NODE_ENV=production`, `APP_URL`, `DATABASE_URL`, `DATABASE_SSL=require`, `ADMIN_EMAIL` and `ADMIN_PASSWORD` for the private admin login, and the mail and storage variables you actually use. Demo accounts are never seeded in production.
+
+With `NODE_ENV=production`, every startup deletes the seeded demo accounts (emails ending in `@discusr.example`) together with their posts, reactions, follows, direct messages, sessions, strikes, appeals, and account events. Replies written by real accounts under a deleted demo post are kept and moved up so they stay reachable. The step does nothing when no demo accounts exist. Changing `ADMIN_PASSWORD` and restarting changes the admin password.
 
 Fly.io: `fly launch` with the Dockerfile, then `fly postgres create` or an external database, then set the secrets with `fly secrets set`. Do not run those commands as part of bringing this repository up for review.
 

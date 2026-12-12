@@ -7,11 +7,14 @@ import { HttpError } from "./http.js";
 import { api } from "./routes.js";
 import { migrate } from "./schema.js";
 import { seedIfEmpty } from "./seed.js";
+import { prepareProduction } from "./production.js";
 import { uploadsDir } from "./storage.js";
 
 export async function createApp({ vite = process.env.NODE_ENV !== "production" && process.env.NODE_ENV !== "test" } = {}) {
   await migrate();
-  if (process.env.DISCUSR_SKIP_SEED !== "1" && process.env.NODE_ENV !== "test") await seedIfEmpty();
+  // Production never seeds demo users or demo content, and removes any that an earlier boot created.
+  if (!config.isProd && process.env.DISCUSR_SKIP_SEED !== "1" && process.env.NODE_ENV !== "test") await seedIfEmpty();
+  await prepareProduction();
   fs.mkdirSync(uploadsDir(), { recursive: true });
 
   const app = express();

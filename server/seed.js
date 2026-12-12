@@ -61,6 +61,10 @@ async function react(userId, postId, kind, created) {
 }
 
 export async function seedIfEmpty({ force = false } = {}) {
+  if (config.isProd) {
+    console.log("Demo seeding is disabled in production.");
+    return { seeded: false };
+  }
   if (force) {
     if (config.isProd) throw new Error("Refusing to reseed a production database.");
     for (const table of DATA_TABLES) await q(`DELETE FROM ${table}`);
@@ -285,12 +289,8 @@ export async function seedIfEmpty({ force = false } = {}) {
     }
   }
 
-  if (!config.isProd) {
-    console.log(`Seeded Discusr. Sample login: elenavoss@discusr.example / ${password}`);
-    console.log("Ops review: ops@discusr.example with the same password.");
-  } else {
-    console.log("Seeded Discusr. Set a private SEED_PASSWORD before sharing this database.");
-  }
+  console.log(`Seeded local demo data. Sample login: elenavoss@discusr.example / ${password}`);
+  console.log("Ops review: ops@discusr.example with the same password. Local development only.");
   return { seeded: true };
 }
 
