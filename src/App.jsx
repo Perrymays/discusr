@@ -92,13 +92,29 @@ function AccountBanner() {
 
 function Shell() {
   const { pathname } = useLocation();
+  const { self } = useApp();
+  const guestHome = pathname === "/" && !self;
   const hideNav = pathname === "/compose";
   const ownScroll = pathname === "/compose" || /^\/messages\/.+/.test(pathname);
-  const hideFab = ownScroll || pathname.startsWith("/post/") || pathname === "/seal" || pathname === "/pricing" || pathname === "/rules" || pathname === "/about";
+  const hideFab = guestHome || ownScroll || pathname.startsWith("/post/") || pathname === "/seal" || pathname === "/pricing" || pathname === "/rules" || pathname === "/about";
 
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [pathname]);
+
+  if (guestHome) {
+    return (
+      <div className={`min-h-screen ${ui.canvas}`}>
+        <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded-full focus:bg-white focus:px-3 focus:py-2">
+          Skip to content
+        </a>
+        <main id="main">
+          <Outlet />
+        </main>
+        <Toasts />
+      </div>
+    );
+  }
 
   return (
     <div className={`min-h-screen ${ui.canvas}`}>

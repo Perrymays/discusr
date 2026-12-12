@@ -64,7 +64,7 @@ export function PostCard({ post, boostBy = null }) {
           You reposted
         </p>
       )}
-      <article className={`relative border-b px-4 py-3 ${ui.line} ${ui.hover}`}>
+      <article className={`relative border-b px-4 py-2.5 ${ui.line} ${ui.hover}`}>
         <Link to={`/post/${post.rootId}`} className="absolute inset-0 z-0" aria-label={`Open post by ${author.name}`} />
         <div className="pointer-events-none relative z-10">
           {(showPinned || boostBy) && (
@@ -95,7 +95,7 @@ export function PostCard({ post, boostBy = null }) {
                 <div className="flex min-w-0 flex-1 items-center gap-x-1">
                   <Link to={`/profile/${author.handle}`} className="max-w-[8.5rem] shrink-0 truncate font-bold hover:underline">{author.name}</Link>
                   <UserSeal user={author} />
-                  <span className={`min-w-0 flex-1 truncate ${ui.muted}`}>@{author.handle}</span>
+                  <span className={`min-w-0 truncate ${ui.muted}`}>@{author.handle}</span>
                   <span className={`shrink-0 ${ui.muted}`}>·</span>
                   <span className={`shrink-0 ${ui.muted}`}>{post.time}</span>
                   {post.edited && (
@@ -150,7 +150,7 @@ export function PostCard({ post, boostBy = null }) {
                   {topic.title}
                 </Link>
               )}
-              <div className="pointer-events-auto relative z-20 -mx-0.5 mt-1 flex flex-wrap items-center justify-between">
+              <div className="pointer-events-auto relative z-20 -mx-0.5 mt-0.5 flex flex-wrap items-center justify-between">
                 <Action label="Reply" count={replies} hover="group-hover:text-[#0f6e6b] dark:group-hover:text-[#8ee0d8]" to={`/compose?replyTo=${post.id}`}>
                   <MessageCircle className="h-4 w-4" />
                 </Action>
@@ -376,7 +376,7 @@ function ConfirmDelete({ authorName, busy, onCancel, onConfirm }) {
 
 function Action({ label, count = 0, onClick, to, hover, active = "", pressed, testId, children }) {
   const className = cx(
-    "group inline-flex shrink-0 items-center justify-center gap-0.5 rounded-full px-0.5 py-1.5 text-[12px] tabular-nums",
+    "group inline-flex shrink-0 items-center justify-center gap-0.5 rounded-full px-0.5 py-1 text-[13px] tabular-nums",
     ui.muted,
     hover,
     active,
