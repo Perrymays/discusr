@@ -2,7 +2,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { Search, X } from "lucide-react";
 import { MenuButton } from "../components/Chrome";
 import { FollowButton } from "../components/FollowButton";
-import { SealBadge } from "../components/Seal";
+import { UserSeal } from "../components/Seal";
 import { Avatar } from "../components/Avatar";
 import { PostCard } from "../components/PostCard";
 import { topics, traditionLabel, traditions } from "../data";
@@ -40,7 +40,7 @@ export default function Explore() {
   });
 
   const people = users.filter((user) => {
-    if (!query) return false;
+    if (user.listed === false || !query) return false;
     return `${user.name} ${user.handle} ${user.worldview} ${user.bio}`.toLowerCase().includes(query);
   });
 
@@ -50,7 +50,7 @@ export default function Explore() {
     return `${post.text} ${author?.name || ""} ${author?.handle || ""}`.toLowerCase().includes(query);
   });
 
-  const suggestions = users.filter((user) => !user.isSelf && !user.followedByMe).slice(0, 4);
+  const suggestions = users.filter((user) => user.listed !== false && !user.isSelf && !user.followedByMe).slice(0, 4);
 
   return (
     <div>
@@ -141,7 +141,7 @@ function PersonRow({ user }) {
       <div className="min-w-0 flex-1">
         <span className="flex min-w-0 items-center gap-1">
           <Link to={`/profile/${user.handle}`} className="truncate font-bold hover:underline">{user.name}</Link>
-          {user.seal && <SealBadge />}
+          <UserSeal user={user} />
         </span>
         <p className={`truncate text-[13px] ${ui.muted}`}>@{user.handle}</p>
         <p className={`truncate text-[13px] ${ui.muted}`}>{user.worldview}</p>

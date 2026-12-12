@@ -1,3 +1,5 @@
+import { FAITH_TAGS } from "../src/faith.js";
+
 function num(name, fallback) {
   const value = Number(process.env[name]);
   return Number.isFinite(value) && value > 0 ? value : fallback;
@@ -22,6 +24,12 @@ export const policy = {
   },
   get requireEmailVerification() {
     return flag("REQUIRE_EMAIL_VERIFICATION", false);
+  },
+  get postsPerMinute() {
+    return num("POSTS_PER_MINUTE", 10);
+  },
+  get postsPerHour() {
+    return num("POSTS_PER_HOUR", 100);
   },
   get reinstateResolvesStrikes() {
     return flag("REINSTATE_RESOLVES_STRIKES", true);
@@ -72,10 +80,43 @@ export function permissionsFor(user) {
     deactivated: { canPost: false, canDm: false, canReact: false, canFollow: false },
   }[status] || { canPost: false, canDm: false, canReact: false, canFollow: false };
 
-  if (policy.requireEmailVerification && user && !user.email_verified_at) {
+  const platformAdmin = Number(user?.is_admin) === 1 || Number(user?.gold_seal) === 1;
+  const verification = emailVerificationMode();
+  if (verification !== "off" && user && !user.email_verified_at && !platformAdmin) {
+    if (verification === "posts") return { ...base, canPost: false, needsVerification: true };
     return { ...base, canPost: false, canDm: false, needsVerification: true };
   }
   return { ...base, needsVerification: false };
+}
+
+function mailSendingConfigured() {
+  return Boolean(String(process.env.RESEND_API_KEY || "").trim() || String(process.env.EMAIL_WEBHOOK_URL || "").trim());
+}
+
+function emailVerificationMode() {
+  const value = process.env.REQUIRE_EMAIL_VERIFICATION;
+  if (value != null && value !== "") return (value === "1" || value === "true") ? "all" : "off";
+  if (process.env.NODE_ENV === "production" && mailSendingConfigured()) return "posts";
+  return "off";
+}
+
+const BELIEF_LABEL = {
+  christianity: "Christianity",
+  judaism: "Judaism",
+  islam: "Islam",
+  hinduism: "Hinduism",
+  buddhism: "Buddhism",
+  sikhism: "Sikhism",
+  taoism: "Taoism",
+  atheism: "Atheism",
+  agnosticism: "Agnosticism",
+};
+
+export function mainBelief(worldview) {
+  const value = String(worldview || "").trim();
+  if (!value) return "";
+  if (FAITH_TAGS.includes(value)) return value;
+  return BELIEF_LABEL[traditionFromWorldview(value)] || "Other";
 }
 
 export function resolvesStrikes(status) {

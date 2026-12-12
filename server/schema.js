@@ -1,4 +1,5 @@
 import { q, one } from "./db.js";
+import { mainBelief, traditionFromWorldview } from "./policy.js";
 
 const STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -27,7 +28,8 @@ const STATEMENTS = [
     status TEXT NOT NULL DEFAULT 'active',
     status_note TEXT NOT NULL DEFAULT '',
     is_admin INTEGER NOT NULL DEFAULT 0,
-    listed INTEGER NOT NULL DEFAULT 1
+    listed INTEGER NOT NULL DEFAULT 1,
+    gold_seal INTEGER NOT NULL DEFAULT 0
   )`,
   `CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,
@@ -139,12 +141,46 @@ const STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS messages_conversation ON messages (conversation_id, created_at)`,
   `CREATE INDEX IF NOT EXISTS strikes_user ON strikes (user_id, created_at)`,
   `CREATE INDEX IF NOT EXISTS sessions_user ON sessions (user_id)`,
+  `CREATE TABLE IF NOT EXISTS photo_reviews (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    image_url TEXT NOT NULL,
+    status TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    detail TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS photo_reviews_user ON photo_reviews (user_id, created_at)`,
 ];
+
+async function ensureColumn(table, column, definition) {
+  try {
+    await q(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  } catch (error) {
+    const message = String(error?.message || error);
+    if (/duplicate column|already exists/i.test(message)) return;
+    throw error;
+  }
+}
+
+export async function normalizeFaithTags() {
+  const rows = await q("SELECT id, worldview FROM users WHERE worldview != ''");
+  for (const row of rows) {
+    const next = mainBelief(row.worldview);
+    if (next === row.worldview) continue;
+    await q(
+      "UPDATE users SET worldview = ?, tradition = ? WHERE id = ?",
+      [next, traditionFromWorldview(next), row.id],
+    );
+  }
+}
 
 export async function migrate() {
   for (const statement of STATEMENTS) await q(statement);
+  await ensureColumn("users", "gold_seal", "INTEGER NOT NULL DEFAULT 0");
   const existing = await one("SELECT version FROM schema_migrations WHERE version = 1");
   if (!existing) {
     await q("INSERT INTO schema_migrations (version, applied_at) VALUES (1, ?)", [new Date().toISOString()]);
   }
+  await normalizeFaithTags();
 }

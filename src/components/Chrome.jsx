@@ -19,7 +19,7 @@ import { useApp } from "../state";
 import { Avatar } from "./Avatar";
 import { FollowButton } from "./FollowButton";
 import { Logo } from "./Logo";
-import { SealBadge, SealMark } from "./Seal";
+import { SealMark, UserSeal } from "./Seal";
 
 const mainNav = [
   { to: "/", label: "Home", icon: Home, end: true },
@@ -166,7 +166,7 @@ export function RightRail() {
   const location = useLocation();
   const navigate = useNavigate();
   const { users } = useApp();
-  const suggestions = users.filter((user) => !user.isSelf && !user.followedByMe).slice(0, 3);
+  const suggestions = users.filter((user) => user.listed !== false && !user.isSelf && !user.followedByMe).slice(0, 3);
   const onExplore = location.pathname === "/explore";
 
   return (
@@ -219,7 +219,7 @@ export function RightRail() {
               <div className="min-w-0 flex-1">
                 <span className="flex min-w-0 items-center gap-1">
                   <Link to={`/profile/${user.handle}`} className="truncate text-[15px] font-bold hover:underline">{user.name}</Link>
-                  {user.seal && <SealBadge />}
+                  <UserSeal user={user} />
                 </span>
                 <p className={`truncate text-[13px] ${ui.muted}`}>@{user.handle}</p>
                 <p className={`text-[13px] leading-4 ${ui.muted}`}>{user.worldview}</p>

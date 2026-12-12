@@ -77,6 +77,17 @@ export default function Admin() {
             );
           })}
         </ul>
+        <h2 className="mt-6 text-[16px] font-bold">Profile photos</h2>
+        <ul className="mt-2 space-y-2">
+          {(data?.photoReviews || []).map((photo) => (
+            <li key={photo.id} className={`rounded-2xl border px-3.5 py-3 text-[14px] leading-5 ${ui.line}`}>
+              <span className="font-semibold">{photo.status}</span>
+              {photo.reason ? ` · ${photo.reason}` : ""}
+              {photo.detail ? <span className={`mt-1 block ${ui.muted}`}>{photo.detail}</span> : null}
+            </li>
+          ))}
+          {!data?.photoReviews?.length && <li className={ui.muted}>No photo decisions yet.</li>}
+        </ul>
         <h2 className="mt-6 text-[16px] font-bold">Appeals</h2>
         <ul className="mt-2 space-y-2">
           {(data?.appeals || []).map((appeal) => (

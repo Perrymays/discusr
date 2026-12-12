@@ -134,7 +134,9 @@ export function presentUser(user, viewer, graph) {
     banner: user.banner,
     bannerImage: user.banner_url || null,
     photo: user.avatar_url || null,
-    seal: Boolean(seal?.earned),
+    seal: Boolean(seal?.earned) && Number(user.gold_seal) !== 1,
+    sealGold: Number(user.gold_seal) === 1,
+    listed: on(user.listed),
     sealStats: isSelf ? seal?.stats || null : null,
   };
   if (!isSelf) return base;
@@ -224,7 +226,7 @@ async function loadConversations(userId) {
 export async function bootstrapFor(viewer) {
   const graph = await loadGraph(viewer?.id || null);
   const visibleUsers = graph.userRows
-    .filter((user) => on(user.listed) || (viewer && user.id === viewer.id))
+    .filter((user) => on(user.listed) || Number(user.gold_seal) === 1 || (viewer && user.id === viewer.id))
     .map((user) => presentUser(user, viewer, graph));
   const posts = graph.postRows
     .filter((post) => on(post.listed))

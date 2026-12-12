@@ -74,26 +74,39 @@ Copy `.env.example` to `.env`. The app reads the process environment. You do not
 | `DATABASE_SSL` | Set to `require` for managed Postgres |
 | `DISCUSR_DB` | SQLite file path |
 | `SEED_PASSWORD` | Password for the local development sample accounts. Ignored in production |
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Private admin login. When both are set, startup creates or updates that account as an admin (display name "Discusr Admin", handle @discusr). If either is missing, no admin is created. The password must be 8 to 200 characters and is never logged |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Private admin login. When both are set, startup creates or updates Discusr Admin (@discusr) with the gold seal and the gold checkmark as the default avatar. If either is missing, no admin is created. The password must be 8 to 200 characters and is never logged |
 | `SESSION_DAYS` | Session lifetime |
 | `STRIKE_LIMIT` | Active strikes before suspension. Default `3` |
 | `VIOLENCE_POLICY` | `block`, `strike`, or `suspend` for threats of violence. Default `block` |
 | `QUOTE_EXCEPTION_SCOPE` | `all_traditions` or `church_fathers` |
 | `REINSTATE_RESOLVES_STRIKES` | `1` clears active strikes when ops sets reinstated or active |
 | `RESTRICTED_CAN_POST`, `RESTRICTED_CAN_DM`, `RESTRICTED_CAN_REACT` | Placeholder policy for the restricted state |
-| `REQUIRE_EMAIL_VERIFICATION` | `1` blocks posting and messages until the email is verified |
+| `REQUIRE_EMAIL_VERIFICATION` | `1` blocks posting and messages until the email is verified. In production, when `RESEND_API_KEY` or `EMAIL_WEBHOOK_URL` is set and this variable is unset, posting requires a verified email. The bootstrapped admin is already verified and is exempt. Without a mail provider, verification is not required |
 | `SEAL_ACCOUNT_DAYS`, `SEAL_CLEAN_DAYS`, `SEAL_SUBSTANTIVE_POSTS`, `SEAL_OTHER_TRADITIONS`, `SEAL_MIN_WORDS` | Seal thresholds. Defaults match the progress card: 90, 90, 50, 3, 40 |
 | `EMAIL_FROM` | From address |
 | `RESEND_API_KEY` | Sends through Resend if set |
 | `EMAIL_WEBHOOK_URL`, `EMAIL_WEBHOOK_AUTH` | POSTs `{ from, to, subject, text }` to your own mail hook |
-| `MODERATION_API_KEY`, `MODERATION_API_URL`, `MODERATION_MODEL` | Optional OpenAI-compatible chat model for workaround detection and the quote exception |
+| `MODERATION_API_KEY`, `MODERATION_API_URL`, `MODERATION_MODEL`, `MODERATION_VISION_MODEL` | OpenAI-compatible chat API. Defaults are `https://api.openai.com/v1/chat/completions` and `gpt-6-luna`. Vision falls back to `MODERATION_MODEL`. Change the URL and model for xAI, Gemini's OpenAI endpoint, or any other compatible provider |
+| `MODERATION_REASONING_EFFORT` | Sent as `reasoning_effort`. For model names starting with `gpt-5` or `gpt-6` the default is `none`. Those requests use `max_completion_tokens` (4096) instead of `max_tokens` |
+| `MODERATION_TIMEOUT_MS` | Moderation request timeout. Default `15000` |
+| `POSTS_PER_MINUTE`, `POSTS_PER_HOUR` | Posting speed limit per user, including replies. Defaults `10` and `100` |
 | `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_REGION`, `S3_ENDPOINT`, `S3_PUBLIC_URL` | S3-compatible uploads. `S3_PUBLIC_URL` is required when a bucket is set |
 
 Without a mail provider, verification and reset links are printed in the server log and appended to `data/outbox.jsonl`. Outside production, the API also returns `devVerifyUrl` or `devResetUrl` so you can open the link on your machine. Those fields are omitted when `NODE_ENV=production`.
 
-Without `MODERATION_API_KEY`, every post, reply, message, bio, and appeal is still checked by the deterministic profanity detector (leet speak, spacing, symbols, repeated letters) and a narrow threat detector. Theological words such as hell, damnation, and damned are not curse words. A curse word only inside a quote is allowed when the citation matches a church father plus a work or verse, or, in the default `all_traditions` scope, a recognized sacred text. A curse in the writer's own words is still a strike. The model, when configured, can allow a genuine attributed quotation the list does not know, or reject a fake one. If the model call fails, the deterministic result stands.
+When `MODERATION_API_KEY` is set, the model is the judge for profanity, disguised profanity, whether a quotation is genuine, and threats of violence. The deterministic list still runs first and is the fallback if the model call fails. The default model is `gpt-6-luna` at `https://api.openai.com/v1/chat/completions`. gpt-5 and gpt-6 requests send `reasoning_effort` (default `none`) and `max_completion_tokens`. `MODERATION_VISION_MODEL` falls back to `MODERATION_MODEL`. Another OpenAI-compatible provider is a URL and model change.
 
-Threats of violence are not published. By default they are recorded as safety reports and do not add a profanity strike. `VIOLENCE_POLICY=strike` or `suspend` changes that. There is no hate-speech or harassment rule in the product.
+Mild words such as damn, crap, hell, darn, heck, and suck are not curse words. Theological words such as hell, damnation, and damned are not curse words either. Plurals, -ing/-er/-ed forms, spaced letters, repeated letters, leetspeak, and Unicode lookalikes are. Display names and locations use the same curse rules. Handles and display names may not imitate admin, Discusr, moderator, staff, or similar official names. The bootstrapped admin account is the exception.
+
+A curse word only inside a quote is allowed when the model says the quotation is genuine and adds to the discussion. Church fathers and well-known theologians and Reformers (Luther, Calvin, Wesley, Aquinas, and others) count. A citation that merely contains a name is not enough while the model is configured. Without a key, the citation has to match one of those names plus a work, verse, or title. A curse in the writer's own words is still a strike. Each curse word is a strike, and an evident workaround counts. Three active strikes still suspend the account, and appeals are unchanged.
+
+Threats of violence are not published. They count as a strike and show up in suspension review. `VIOLENCE_POLICY=suspend` also suspends on the first threat. There is no hate-speech or harassment rule.
+
+Profile photos are checked with the vision model: a real photo of a person, or an accepted religious symbol in any form. Anything else is rejected. With no API key, the upload is stored for review and is not published. Decisions are listed in suspension review.
+
+A suspended account cannot edit its profile. Posts and replies are limited to 10 a minute and 100 an hour per user.
+
+Faith tags are only the main beliefs: Christianity, Judaism, Islam, Hinduism, Buddhism, Sikhism, Taoism, Atheism, Agnosticism, and Other, or none. Startup rewrites older subgroup tags to the main belief, and unknown tags to Other.
 
 ## Account states
 
@@ -102,6 +115,8 @@ Threats of violence are not published. By default they are recorded as safety re
 ## The Seal
 
 A profile receives the Seal only when every threshold is met at once: account age, days since the latest strike (or the whole account age if there has never been one), substantive posts and replies at or above `SEAL_MIN_WORDS`, and Well argued reactions from members of enough other traditions. Suspended and deactivated accounts do not show it. Nothing in the API sells or grants it.
+
+The bootstrapped admin (Discusr Admin, @discusr) shows that same seal in gold. The gold seal is not earned and cannot be granted to anyone else. The admin's default profile picture is `public/seal-gold.png` (the same mark as `public/seal-gold.svg`). A picture the admin uploads later is left in place.
 
 Sample sealed members meet those counts because the seed includes older substantive posts that are stored but not shown in the feed. Elena Voss is short of the Seal: one recent strike, 38 substantive posts, and Well argued marks from two other traditions. That is the progress card.
 

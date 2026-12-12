@@ -14,9 +14,12 @@ process.env.VIOLENCE_POLICY = "block";
 process.env.SEED_PASSWORD = "discusr-demo";
 delete process.env.DATABASE_URL;
 delete process.env.MODERATION_API_KEY;
+delete process.env.ADMIN_EMAIL;
+delete process.env.ADMIN_PASSWORD;
 
 const { createApp } = await import("../app.js");
 const { q } = await import("../db.js");
+const { setVisionOverride } = await import("../moderate.js");
 
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
@@ -80,7 +83,7 @@ async function signup(api, extra = {}) {
       handle: extra.handle || `ada${stamp}`.replace(/[^a-z0-9]/g, "").slice(0, 20),
       email: extra.email || `ada${stamp}@example.com`,
       password: extra.password || "correct-horse",
-      worldview: extra.worldview || "Christianity · Anglican",
+      worldview: extra.worldview || "Christianity",
     },
   });
   assert.equal(response.status, 201, JSON.stringify(response.json));
@@ -138,6 +141,8 @@ test("a curse word strikes, three strikes suspend, and reinstatement is an ops a
 
   const blocked = await api.fetch("/api/posts", { method: "POST", body: { text: "A calm sentence after suspension." } });
   assert.equal(blocked.status, 403);
+  const edit = await api.fetch("/api/me", { method: "PATCH", body: { bio: "A revised bio after suspension." } });
+  assert.equal(edit.status, 403);
   const home = await api.fetch("/api/bootstrap");
   assert.equal(home.json.self.status, "suspended");
   assert.equal(home.json.posts.some((post) => post.text === "this is shit"), false);
@@ -193,9 +198,14 @@ test("attributed quotes, threats, hell, and the word limit", async () => {
   const threat = await api.fetch("/api/posts", { method: "POST", body: { text: "I will kill you for that reading." } });
   assert.equal(threat.status, 422);
   assert.equal(threat.json.code, "threat");
+  assert.equal(threat.json.strikes, before.json.self.strikes + 1);
   const after = await api.fetch("/api/bootstrap");
-  assert.equal(after.json.self.strikes, before.json.self.strikes);
+  assert.equal(after.json.self.strikes, before.json.self.strikes + 1);
   assert.notEqual(after.json.self.status, "suspended");
+  await q("UPDATE users SET is_admin = 1 WHERE id = ?", [before.json.self.id]);
+  const review = await api.fetch("/api/admin/overview");
+  assert.equal(review.status, 200);
+  assert.ok(review.json.strikes.some((strike) => strike.userId === before.json.self.id && /violence/i.test(strike.reason)));
 
   const hell = await api.fetch("/api/posts", { method: "POST", body: { text: "What does hell mean in this parable, if it is a picture and not a map?" } });
   assert.equal(hell.status, 201);
@@ -218,16 +228,34 @@ test("attributed quotes, threats, hell, and the word limit", async () => {
 test("avatar upload, follow, reaction, search, and direct messages", async () => {
   const ada = client();
   const bo = client();
-  const adaUser = await signup(ada, { name: "Ada Search", worldview: "Judaism · Conservative" });
-  const boUser = await signup(bo, { name: "Bo Search", worldview: "Islam · Sunni" });
-  const saved = await ada.fetch("/api/me", {
+  const adaUser = await signup(ada, { name: "Ada Search", worldview: "Judaism" });
+  const boUser = await signup(bo, { name: "Bo Search", worldview: "Islam" });
+  const held = await ada.fetch("/api/me", {
     method: "PATCH",
     body: { photo: PNG, bio: "I argue slowly and cite the page." },
   });
+  assert.equal(held.status, 200, JSON.stringify(held.json));
+  assert.equal(held.json.user.photo, null);
+  assert.equal(held.json.photoReview.status, "pending");
+  assert.match(held.json.photoReview.message, /held for review/i);
+  setVisionOverride(async () => ({ acceptable: true, category: "person", reason: "A person." }));
+  let saved;
+  try {
+    saved = await ada.fetch("/api/me", {
+      method: "PATCH",
+      body: { photo: PNG, bio: "I argue slowly and cite the page." },
+    });
+  } finally {
+    setVisionOverride(undefined);
+  }
   assert.equal(saved.status, 200, JSON.stringify(saved.json));
   assert.match(saved.json.user.photo, /^\/uploads\/avatar\//);
   const file = await fetch(`${base}${saved.json.user.photo}`);
   assert.equal(file.status, 200);
+  await q("UPDATE users SET is_admin = 1 WHERE id = ?", [adaUser.json.user.id]);
+  const photos = await ada.fetch("/api/admin/overview");
+  assert.ok(photos.json.photoReviews.some((item) => item.userId === adaUser.json.user.id && item.status === "approved"));
+  assert.ok(photos.json.photoReviews.some((item) => item.userId === adaUser.json.user.id && item.status === "pending"));
 
   const post = await bo.fetch("/api/posts", {
     method: "POST",

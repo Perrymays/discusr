@@ -19,7 +19,7 @@ for (const text of samples) {
   }
 }
 
-const mustFlag = ["fuck", "shit", "bullshit", "f u c k", "sh1t", "f*ck", "b1tch", "a$$hole", "this is bullshit."];
+const mustFlag = ["fuck", "shit", "bullshit", "f u c k", "sh1t", "f*ck", "b1tch", "a$$hole", "this is bullshit.", "phuck", "fvck", "a-hole", "WTF", "STFU", "fuuuuck", "bitches", "shitting"];
 for (const text of mustFlag) {
   if (!hasProfanity(text)) {
     console.error("MISSED:", text);
@@ -27,7 +27,7 @@ for (const text of mustFlag) {
   }
 }
 
-const mustAllow = ["classic", "assumption", "Scunthorpe", "shift", "dictionary", "compassion", "bishop", "hell", "damnation", "damned", "God", "whose", "whole", "scholarship"];
+const mustAllow = ["classic", "assumption", "Scunthorpe", "shift", "dictionary", "compassion", "bishop", "hell", "damnation", "damned", "God", "whose", "whole", "scholarship", "damn", "crap", "darn", "heck", "suck", "a sole authority", "as sole judge", "who're", "Moby Dick", "Philip K. Dick"];
 for (const word of mustAllow) {
   if (hasProfanity(`The word is ${word} in this sentence.`)) {
     console.error("FALSE WORD:", word);

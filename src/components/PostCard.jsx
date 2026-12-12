@@ -6,7 +6,7 @@ import { cx, descendantCount, formatCount, ui, userById } from "../lib";
 import { useApp } from "../state";
 import { Avatar } from "./Avatar";
 import { RichText } from "./RichText";
-import { SealBadge, WellArguedIcon } from "./Seal";
+import { UserSeal, WellArguedIcon } from "./Seal";
 import { SourceQuote } from "./SourceQuote";
 
 export function PostCard({ post }) {
@@ -50,7 +50,7 @@ export function PostCard({ post }) {
           <div className="min-w-0 flex-1">
             <div className="pointer-events-auto relative z-20 flex min-w-0 items-center gap-1 text-[15px]">
               <Link to={`/profile/${author.handle}`} className="truncate font-bold hover:underline">{author.name}</Link>
-              {author.seal && <SealBadge />}
+              <UserSeal user={author} />
               <span className={`truncate ${ui.muted}`}>@{author.handle}</span>
               <span className={ui.muted}>·</span>
               <span className={`shrink-0 ${ui.muted}`}>{post.time}</span>

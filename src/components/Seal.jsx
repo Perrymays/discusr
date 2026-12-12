@@ -3,16 +3,25 @@ import { Link } from "react-router-dom";
 import { cx, ui } from "../lib";
 
 const COPY = "Discusr Seal — earned, never bought. Awarded for consistent, civil, well-argued debate.";
+const GOLD_COPY = "Discusr Admin. This gold seal belongs only to the Discusr admin account.";
 
-export function SealMark({ className }) {
+export function SealMark({ className, gold = false }) {
+  const fill = gold ? "#C6A24E" : "#0f6e6b";
+  const ink = gold ? "#FFF8E7" : "white";
   return (
     <svg viewBox="0 0 16 16" className={className} aria-hidden="true">
-      <ellipse cx="8" cy="8" rx="7.2" ry="6.15" fill="#0f6e6b" />
-      <ellipse cx="8" cy="8" rx="5.35" ry="4.35" fill="none" stroke="white" strokeWidth="0.7" />
-      <path d="M4.7 7.15c.85-1.15 1.9-1.7 3.3-1.7s2.45.55 3.3 1.7" fill="none" stroke="white" strokeWidth="1.05" strokeLinecap="round" />
-      <path d="M4.7 8.85c.85 1.15 1.9 1.7 3.3 1.7s2.45-.55 3.3-1.7" fill="none" stroke="white" strokeWidth="1.05" strokeLinecap="round" />
+      <ellipse cx="8" cy="8" rx="7.2" ry="6.15" fill={fill} />
+      <ellipse cx="8" cy="8" rx="5.35" ry="4.35" fill="none" stroke={ink} strokeWidth="0.7" />
+      <path d="M4.7 7.15c.85-1.15 1.9-1.7 3.3-1.7s2.45.55 3.3 1.7" fill="none" stroke={ink} strokeWidth="1.05" strokeLinecap="round" />
+      <path d="M4.7 8.85c.85 1.15 1.9 1.7 3.3 1.7s2.45-.55 3.3-1.7" fill="none" stroke={ink} strokeWidth="1.05" strokeLinecap="round" />
     </svg>
   );
+}
+
+export function UserSeal({ user, className }) {
+  if (user?.sealGold) return <SealBadge gold className={className} />;
+  if (user?.seal) return <SealBadge className={className} />;
+  return null;
 }
 
 export function WellArguedIcon({ active, className }) {
@@ -26,7 +35,7 @@ export function WellArguedIcon({ active, className }) {
   );
 }
 
-export function SealBadge({ className }) {
+export function SealBadge({ className, gold = false }) {
   const [open, setOpen] = useState(false);
   const [place, setPlace] = useState(null);
   const rootRef = useRef(null);
@@ -70,7 +79,7 @@ export function SealBadge({ className }) {
         ref={buttonRef}
         type="button"
         aria-expanded={open}
-        aria-label="Discusr Seal, earned, never bought"
+        aria-label={gold ? "Discusr gold seal" : "Discusr Seal, earned, never bought"}
         onClick={(event) => {
           event.preventDefault();
           event.stopPropagation();
@@ -78,7 +87,7 @@ export function SealBadge({ className }) {
         }}
         className="pointer-events-auto relative z-20 grid h-4 w-[18px] place-items-center rounded-full"
       >
-        <SealMark className="h-4 w-[18px]" />
+        <SealMark gold={gold} className="h-4 w-[18px]" />
       </button>
       {open && place && (
         <span
@@ -87,7 +96,7 @@ export function SealBadge({ className }) {
           style={{ position: "fixed", top: place.top, left: place.left, width: place.width }}
           className={`z-50 rounded-2xl border p-3 text-left shadow-xl ${ui.line} bg-white dark:bg-[#16181c]`}
         >
-          <span id={titleId} className="block text-[13px] font-bold leading-5">{COPY}</span>
+          <span id={titleId} className="block text-[13px] font-bold leading-5">{gold ? GOLD_COPY : COPY}</span>
           <Link
             to="/seal"
             onClick={(event) => event.stopPropagation()}

@@ -122,9 +122,38 @@ test("production boot removes demo accounts, keeps real content, and creates the
     assert.equal(body.user.isAdmin, true);
     assert.equal(body.user.handle, "discusr");
     assert.equal(body.user.name, "Discusr Admin");
+    assert.equal(body.user.sealGold, true);
+    assert.equal(body.user.seal, false);
+    assert.equal(body.user.photo, "/seal-gold.png");
     assert.equal((await fetch(base + "/api/admin/overview", { headers: { cookie } })).status, 200);
     const boot = await (await fetch(base + "/api/bootstrap")).json();
-    assert.equal(boot.users.some((user) => user.handle === "discusr"), false, "admin is not listed publicly");
+    const visible = boot.users.find((user) => user.handle === "discusr");
+    assert.ok(visible);
+    assert.equal(visible.sealGold, true);
+    assert.equal(visible.listed, false);
+    assert.equal(visible.photo, "/seal-gold.png");
+    assert.equal(visible.email, undefined);
+    const search = await (await fetch(base + "/api/search?q=discusr")).json();
+    assert.equal(search.users.some((user) => user.handle === "discusr"), false);
+    const kept = await fetch(base + "/api/me", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", cookie },
+      body: JSON.stringify({ name: "Discusr Admin" }),
+    });
+    assert.equal(kept.status, 200);
+    assert.equal((await kept.json()).user.name, "Discusr Admin");
+    const stolen = await fetch(base + "/api/auth/signup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name: "Moderator",
+        handle: "plainuser",
+        email: "plain@example.com",
+        password: "correct-horse",
+        worldview: "Christianity",
+      }),
+    });
+    assert.equal(stolen.status, 400);
     assert.equal(boot.posts.some((post) => post.id === "p1"), false);
 
     const real = await login(base, "real1@example.com", "real-user-pass");
@@ -143,15 +172,23 @@ test("production boot removes demo accounts, keeps real content, and creates the
 
 test("a second production boot is a no-op for demo cleanup and keeps the admin", async () => {
   const before = await one("SELECT id, password_hash FROM users WHERE email = 'owner@example.com'");
+  await q("UPDATE users SET avatar_url = '/uploads/avatar/custom.png' WHERE id = ?", [before.id]);
+  await q("UPDATE users SET gold_seal = 1 WHERE email = 'real1@example.com'");
   const counts = async () => Number((await one("SELECT COUNT(*) AS n FROM users")).n);
   const usersBefore = await counts();
   const created = await createApp();
   const { server, base } = await listen(created);
   try {
     assert.equal(await counts(), usersBefore);
-    assert.equal((await one("SELECT id FROM users WHERE email = 'owner@example.com'")).id, before.id);
+    const admin = await one("SELECT id, avatar_url, name, gold_seal FROM users WHERE email = 'owner@example.com'");
+    assert.equal(admin.id, before.id);
+    assert.equal(admin.avatar_url, "/uploads/avatar/custom.png");
+    assert.equal(admin.name, "Discusr Admin");
+    assert.equal(Number(admin.gold_seal), 1);
+    assert.equal(Number((await one("SELECT gold_seal AS n FROM users WHERE email = 'real1@example.com'")).n), 0);
     assert.equal((await login(base, "owner@example.com", "private-admin-pass")).status, 200);
     assert.equal(Number((await one("SELECT COUNT(*) AS n FROM users WHERE is_admin = 1")).n), 1);
+    assert.equal(Number((await one("SELECT COUNT(*) AS n FROM users WHERE gold_seal = 1")).n), 1);
   } finally {
     await new Promise((resolve) => server.close(resolve));
     await created.close();

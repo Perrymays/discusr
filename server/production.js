@@ -105,6 +105,7 @@ export async function removeDemoAccounts() {
     await q("DELETE FROM strikes WHERE user_id IN (" + inDemo + ")", demoIds);
     await q("DELETE FROM appeals WHERE user_id IN (" + inDemo + ")", demoIds);
     await q("DELETE FROM safety_reports WHERE user_id IN (" + inDemo + ")", demoIds);
+    await q("DELETE FROM photo_reviews WHERE user_id IN (" + inDemo + ")", demoIds);
     await q("DELETE FROM account_events WHERE user_id IN (" + inDemo + ")", demoIds);
     await q("UPDATE account_events SET actor_id = NULL WHERE actor_id IN (" + inDemo + ")", demoIds);
     await q("DELETE FROM users WHERE id IN (" + inDemo + ")", demoIds);
@@ -117,6 +118,13 @@ export async function removeDemoAccounts() {
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ADMIN_NAME = "Discusr Admin";
 const ADMIN_HANDLES = ["discusr", "discusr_admin", "discusr_ops"];
+export const GOLD_AVATAR_URL = "/seal-gold.png";
+
+function keepUploadedAvatar(url) {
+  if (!url) return false;
+  if (url === GOLD_AVATAR_URL || url === "/seal-gold.svg") return false;
+  return true;
+}
 
 async function freeHandle() {
   for (const handle of ADMIN_HANDLES) {
@@ -155,10 +163,16 @@ export async function bootstrapAdmin() {
   const passwordHash = await hashPassword(password);
   const stamped = nowIso();
   if (existing) {
+    const avatar = keepUploadedAvatar(existing.avatar_url) ? existing.avatar_url : GOLD_AVATAR_URL;
     await q(
-      "UPDATE users SET password_hash = ?, is_admin = 1, status = 'active', email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?",
-      [passwordHash, stamped, existing.id],
+      "UPDATE users SET password_hash = ?, is_admin = 1, gold_seal = 1, listed = 0, status = 'active', name = ?, avatar_url = ?, email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?",
+      [passwordHash, ADMIN_NAME, avatar, stamped, existing.id],
     );
+    const owner = await one("SELECT id FROM users WHERE handle = 'discusr'");
+    if (!owner || owner.id === existing.id) {
+      await q("UPDATE users SET handle = 'discusr' WHERE id = ?", [existing.id]);
+    }
+    await q("UPDATE users SET gold_seal = 0 WHERE id != ?", [existing.id]);
     console.log("Admin account updated from ADMIN_EMAIL.");
     return { admin: true, id: existing.id, created: false };
   }
@@ -167,10 +181,11 @@ export async function bootstrapAdmin() {
   await q(
     "INSERT INTO users (" +
       "id, email, handle, name, password_hash, bio, location, website, worldview, tradition, " +
-      "show_faith_tag, color, initials, banner, created_at, email_verified_at, status, status_note, is_admin, listed" +
-    ") VALUES (?, ?, ?, ?, ?, '', '', '', '', '', 0, ?, ?, ?, ?, ?, 'active', '', 1, 0)",
-    [id, email, handle, ADMIN_NAME, passwordHash, colorFor(handle), initialsFor(ADMIN_NAME), bannerFor(handle), stamped, stamped],
+      "show_faith_tag, color, initials, banner, avatar_url, created_at, email_verified_at, status, status_note, is_admin, listed, gold_seal" +
+    ") VALUES (?, ?, ?, ?, ?, '', '', '', '', '', 0, ?, ?, ?, ?, ?, ?, 'active', '', 1, 0, 1)",
+    [id, email, handle, ADMIN_NAME, passwordHash, colorFor(handle), initialsFor(ADMIN_NAME), bannerFor(handle), GOLD_AVATAR_URL, stamped, stamped],
   );
+  await q("UPDATE users SET gold_seal = 0 WHERE id != ?", [id]);
   console.log("Admin account created from ADMIN_EMAIL (@" + handle + ").");
   return { admin: true, id, created: true };
 }
