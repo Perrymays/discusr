@@ -1,15 +1,21 @@
+import { useEffect, useState } from "react";
 import { cx } from "../lib";
 
 export function Avatar({ user, size = 40, className }) {
+  const [broken, setBroken] = useState(false);
+  useEffect(() => {
+    setBroken(false);
+  }, [user?.photo]);
   if (!user) return null;
   const style = { width: size, height: size };
-  if (user.photo) {
+  if (user.photo && !broken) {
     return (
       <img
         src={user.photo}
         alt=""
         className={cx("shrink-0 rounded-full object-cover", className)}
         style={style}
+        onError={() => setBroken(true)}
       />
     );
   }

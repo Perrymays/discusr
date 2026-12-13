@@ -1,4 +1,5 @@
 import { q, one } from "./db.js";
+import { isPostgres } from "./config.js";
 import { mainBelief, traditionFromWorldview } from "./policy.js";
 
 const STATEMENTS = [
@@ -203,6 +204,17 @@ export async function migrate() {
   const postActions = await one("SELECT version FROM schema_migrations WHERE version = 3");
   if (!postActions) {
     await q("INSERT INTO schema_migrations (version, applied_at) VALUES (3, ?)", [new Date().toISOString()]);
+  }
+  const binary = isPostgres() ? "BYTEA" : "BLOB";
+  await q(`CREATE TABLE IF NOT EXISTS images (
+    key TEXT PRIMARY KEY,
+    content_type TEXT NOT NULL,
+    data ${binary} NOT NULL,
+    created_at TEXT NOT NULL
+  )`);
+  const images = await one("SELECT version FROM schema_migrations WHERE version = 4");
+  if (!images) {
+    await q("INSERT INTO schema_migrations (version, applied_at) VALUES (4, ?)", [new Date().toISOString()]);
   }
   await normalizeFaithTags();
 }
