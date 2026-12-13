@@ -63,7 +63,7 @@ export function visionModelName() {
 
 export function moderationTimeoutMs() {
   const value = Number(process.env.MODERATION_TIMEOUT_MS);
-  return Number.isFinite(value) && value > 0 ? value : 15000;
+  return Number.isFinite(value) && value > 0 ? value : 8000;
 }
 
 export function reasoningEffortFor(model) {

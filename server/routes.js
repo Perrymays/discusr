@@ -376,8 +376,28 @@ api.patch("/me", asyncRoute(async (req, res) => {
   });
 }));
 
+const DUPLICATE_POST_WINDOW_MS = 30 * 1000;
+const postChains = new Map();
+
+// Runs post creation for one user one request at a time, so two taps that arrive together
+// can't both pass the duplicate check before either one is saved.
+function withUserPostLock(userId, fn) {
+  const previous = postChains.get(userId) || Promise.resolve();
+  const run = previous.then(fn, fn);
+  const tail = run.then(() => {}, () => {});
+  postChains.set(userId, tail);
+  tail.then(() => {
+    if (postChains.get(userId) === tail) postChains.delete(userId);
+  });
+  return run;
+}
+
 api.post("/posts", asyncRoute(async (req, res) => {
   const user = await requireUser(req);
+  await withUserPostLock(user.id, () => createPost(req, res, user));
+}));
+
+async function createPost(req, res, user) {
   assertCan(user, "canPost");
   if (!rateLimit(`posts:minute:${user.id}`, policy.postsPerMinute, 60 * 1000)) {
     throw new HttpError(429, "You're posting too quickly. Wait a minute and try again.");
@@ -408,6 +428,25 @@ api.post("/posts", asyncRoute(async (req, res) => {
     rootId = parent.root_id;
     topic = parent.topic_slug;
   }
+  // A repeated tap while the first request is still being moderated must not publish the same post twice.
+  if (!body.image) {
+    const since = new Date(Date.now() - DUPLICATE_POST_WINDOW_MS).toISOString();
+    const recent = await q(
+      `SELECT id, reply_to_id, quote_text, quote_citation, image_url FROM posts
+       WHERE author_id = ? AND removed = 0 AND body = ? AND created_at >= ?
+       ORDER BY created_at DESC LIMIT 10`,
+      [user.id, text, since],
+    );
+    const duplicate = recent.find((row) =>
+      (row.reply_to_id || null) === (replyTo || null)
+      && (row.quote_text || "") === (quote || "")
+      && (row.quote_citation || "") === (citation || "")
+      && !row.image_url);
+    if (duplicate) {
+      res.status(200).json({ post: await presentPostById(duplicate.id, user.id), duplicate: true });
+      return;
+    }
+  }
   const id = newId();
   rootId = rootId || id;
   let imageUrl = null;
@@ -432,7 +471,7 @@ api.post("/posts", asyncRoute(async (req, res) => {
     });
   }
   res.status(201).json({ post: await presentPostById(id, user.id) });
-}));
+}
 
 api.post("/posts/:id/react", asyncRoute(async (req, res) => {
   const user = await requireUser(req);

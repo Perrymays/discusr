@@ -62,6 +62,8 @@ export function Composer({ replyToId = null, variant = "page" }) {
   const fileRef = useRef(null);
   const warnRef = useRef(null);
   const [image, setImage] = useState(null);
+  const postingRef = useRef(false);
+  const [posting, setPosting] = useState(false);
   const [quoting, setQuoting] = useState(false);
   const [quoteSource, setQuoteSource] = useState("");
   const [quoteEdition, setQuoteEdition] = useState("");
@@ -128,7 +130,10 @@ export function Composer({ replyToId = null, variant = "page" }) {
   };
 
   const submit = async () => {
-    if (!canPost) return;
+    if (!canPost || postingRef.current) return;
+    postingRef.current = true;
+    setPosting(true);
+    try {
     const source = quoteText.trim()
       ? { text: quoteText.trim(), citation: [quoteSource.trim(), quoteEdition.trim()].filter(Boolean).join(" · ") }
       : null;
@@ -153,6 +158,10 @@ export function Composer({ replyToId = null, variant = "page" }) {
     setQuoteText("");
     pushToast(parent ? "Reply posted" : "Posted");
     if (variant === "page") navigate(parent ? `/post/${result.post.rootId}` : "/");
+    } finally {
+      postingRef.current = false;
+      setPosting(false);
+    }
   };
 
   return (
@@ -163,11 +172,12 @@ export function Composer({ replyToId = null, variant = "page" }) {
           <button
             type="button"
             data-testid="post-submit"
-            disabled={!canPost}
+            disabled={!canPost || posting}
+            aria-busy={posting}
             onClick={submit}
             className={`rounded-full px-4 py-1.5 text-[15px] font-bold ${ui.accentBg} disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-[#0f6e6b]`}
           >
-            {parent ? "Reply" : "Post"}
+            {posting ? (parent ? "Replying…" : "Posting…") : parent ? "Reply" : "Post"}
           </button>
         </header>
       )}
@@ -260,8 +270,8 @@ export function Composer({ replyToId = null, variant = "page" }) {
         <div className="flex items-center gap-3">
           <WordMeter words={draft.words} chars={draft.chars} />
           {variant === "inline" && (
-            <button type="button" disabled={!canPost} onClick={submit} className={`rounded-full px-4 py-1.5 text-[14px] font-bold ${ui.accentBg} disabled:cursor-not-allowed disabled:opacity-40`}>
-              Reply
+            <button type="button" disabled={!canPost || posting} aria-busy={posting} onClick={submit} className={`rounded-full px-4 py-1.5 text-[14px] font-bold ${ui.accentBg} disabled:cursor-not-allowed disabled:opacity-40`}>
+              {posting ? "Replying…" : "Reply"}
             </button>
           )}
         </div>

@@ -22,7 +22,7 @@ test("gpt-6-luna is the default and reasoning models send reasoning_effort", asy
   assert.equal(DEFAULT_MODERATION_MODEL, "gpt-6-luna");
   assert.equal(textModel(), "gpt-6-luna");
   assert.equal(visionModelName(), "gpt-6-luna");
-  assert.equal(moderationTimeoutMs(), 15000);
+  assert.equal(moderationTimeoutMs(), 8000);
 
   const luna = moderationChatBody({ model: "gpt-6-luna", messages: [] });
   assert.equal(luna.reasoning_effort, "none");
