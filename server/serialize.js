@@ -1,4 +1,4 @@
-import { q } from "./db.js";
+import { one, q } from "./db.js";
 import { policy, permissionsFor, sealLimits } from "./policy.js";
 
 function relativeTime(iso, now = Date.now()) {
@@ -274,6 +274,47 @@ export async function bootstrapFor(viewer) {
     conversations: viewer ? await loadConversations(viewer.id) : [],
     sealLimits: sealLimits(),
     strikeLimit: policy.strikeLimit,
+  };
+}
+
+export async function presentOnePost(id, viewerId) {
+  const post = await one("SELECT * FROM posts WHERE id = ? AND removed = 0", [id]);
+  if (!post || !on(post.listed)) return null;
+  const reactionRows = await q("SELECT user_id, kind FROM reactions WHERE post_id = ?", [id]);
+  const counts = { like: 0, repost: 0, bookmark: 0, well_argued: 0 };
+  const mine = { like: false, repost: false, bookmark: false, well_argued: false };
+  for (const row of reactionRows) {
+    if (Object.prototype.hasOwnProperty.call(counts, row.kind)) counts[row.kind] += 1;
+    if (viewerId && row.user_id === viewerId && Object.prototype.hasOwnProperty.call(mine, row.kind)) mine[row.kind] = true;
+  }
+  const boostRow = await one("SELECT COUNT(*) AS n FROM boosts WHERE post_id = ?", [id]);
+  const mineBoost = viewerId
+    ? await one("SELECT user_id FROM boosts WHERE post_id = ? AND user_id = ?", [id, viewerId])
+    : null;
+  const author = await one("SELECT pinned_post_id FROM users WHERE id = ?", [post.author_id]);
+  return {
+    id: post.id,
+    authorId: post.author_id,
+    text: post.body,
+    time: relativeTime(post.created_at),
+    sort: new Date(post.created_at).getTime(),
+    likes: counts.like,
+    reposts: counts.repost,
+    bookmarks: counts.bookmark,
+    wellArgued: counts.well_argued,
+    boosts: Number(boostRow?.n || 0),
+    liked: mine.like,
+    reposted: mine.repost,
+    bookmarked: mine.bookmark,
+    wellArguedByMe: mine.well_argued,
+    boosted: Boolean(mineBoost),
+    edited: Boolean(post.edited_at),
+    pinned: author?.pinned_post_id === post.id,
+    replyToId: post.reply_to_id,
+    rootId: post.root_id,
+    topicSlug: post.topic_slug,
+    source: post.quote_text ? { text: post.quote_text, citation: post.quote_citation || "Source" } : null,
+    image: post.image_url || null,
   };
 }
 

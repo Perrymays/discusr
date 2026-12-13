@@ -189,9 +189,21 @@ export function AppProvider({ children }) {
       return data;
     }),
     editPost: (id, text) => guarded(async () => {
-      const data = await api(`/api/posts/${id}`, { method: "PATCH", body: { text } });
-      replacePost(data.post);
-      return data;
+      const next = String(text || "").replace(/\u0000/g, "").replace(/\u200b/g, "").trim();
+      let previous = null;
+      setPosts((prev) => prev.map((post) => {
+        if (post.id !== id) return post;
+        previous = post;
+        return { ...post, text: next, edited: true };
+      }));
+      try {
+        const data = await api(`/api/posts/${id}`, { method: "PATCH", body: { text } });
+        replacePost(data.post);
+        return data;
+      } catch (error) {
+        if (previous) setPosts((current) => current.map((post) => (post.id === id ? previous : post)));
+        throw error;
+      }
     }),
     deletePost: (id) => guarded(async () => {
       await api(`/api/posts/${id}`, { method: "DELETE" });
@@ -215,9 +227,43 @@ export function AppProvider({ children }) {
       return data;
     }),
     addPost: (input) => guarded(async () => {
-      const data = await api("/api/posts", { method: "POST", body: input });
-      setPosts((prev) => [data.post, ...prev.filter((post) => post.id !== data.post.id)]);
-      return data;
+      const me = selfRef.current;
+      const tempId = `pending-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+      const parent = input.replyToId ? posts.find((post) => post.id === input.replyToId) : null;
+      const text = String(input.text || "").replace(/\u0000/g, "").replace(/\u200b/g, "").trim();
+      const optimistic = {
+        id: tempId,
+        authorId: me.id,
+        text,
+        time: "now",
+        sort: Date.now(),
+        likes: 0,
+        reposts: 0,
+        bookmarks: 0,
+        wellArgued: 0,
+        boosts: 0,
+        liked: false,
+        reposted: false,
+        bookmarked: false,
+        wellArguedByMe: false,
+        boosted: false,
+        edited: false,
+        pinned: false,
+        replyToId: input.replyToId || null,
+        rootId: parent?.rootId || tempId,
+        topicSlug: parent?.topicSlug || null,
+        source: input.source || null,
+        image: typeof input.image === "string" && input.image.startsWith("data:") ? input.image : null,
+      };
+      setPosts((prev) => [optimistic, ...prev.filter((post) => post.id !== tempId)]);
+      try {
+        const data = await api("/api/posts", { method: "POST", body: input });
+        setPosts((prev) => [data.post, ...prev.filter((post) => post.id !== tempId && post.id !== data.post.id)]);
+        return data;
+      } catch (error) {
+        setPosts((prev) => prev.filter((post) => post.id !== tempId));
+        throw error;
+      }
     }),
     markNotificationRead: async (id) => {
       setNotifications((prev) => prev.map((item) => (item.id === id ? { ...item, read: true } : item)));
