@@ -8,6 +8,7 @@ import { api } from "./routes.js";
 import { migrate } from "./schema.js";
 import { seedIfEmpty } from "./seed.js";
 import { prepareProduction } from "./production.js";
+import { postPageHtml } from "./share-page.js";
 import { uploadsDir } from "./storage.js";
 
 export async function createApp({ vite = process.env.NODE_ENV !== "production" && process.env.NODE_ENV !== "test" } = {}) {
@@ -31,6 +32,19 @@ export async function createApp({ vite = process.env.NODE_ENV !== "production" &
   app.use("/api", api);
 
   let viteServer = null;
+  app.get("/post/:id", async (req, res, next) => {
+    try {
+      const html = await postPageHtml(req.params.id);
+      if (viteServer) {
+        const transformed = await viteServer.transformIndexHtml(req.originalUrl, html);
+        res.status(200).type("html").send(transformed);
+        return;
+      }
+      res.status(200).type("html").send(html);
+    } catch (error) {
+      next(error);
+    }
+  });
   if (config.isProd) {
     const dist = path.join(config.root, "dist");
     app.use(express.static(dist, { index: false }));

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
-import { Bookmark, Heart, MessageCircle, MoreHorizontal, Pin, Repeat2, Rocket, Share } from "lucide-react";
+import { Bookmark, Heart, MessageCircle, MoreHorizontal, Pin, Repeat2, Rocket } from "lucide-react";
 import { topics } from "../data";
 import { cx, descendantCount, formatCount, ui, userById } from "../lib";
 import { useApp } from "../state";
@@ -9,13 +9,13 @@ import { Avatar } from "./Avatar";
 import { EditPost } from "./EditPost";
 import { RichText } from "./RichText";
 import { UserSeal, WellArguedIcon } from "./Seal";
+import { ShareMenu } from "./ShareMenu";
 import { SourceQuote } from "./SourceQuote";
 
 export function PostCard({ post, boostBy = null }) {
   const {
     users, posts, self, toggleLike, toggleRepost, toggleBookmark, toggleWellArgued, toggleBoost, togglePin, deletePost, pushToast,
   } = useApp();
-  const [shareOpen, setShareOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -35,19 +35,6 @@ export function PostCard({ post, boostBy = null }) {
   const canDelete = Boolean(self) && self.status !== "deactivated" && (mine || (self.isAdmin && self.sealGold));
   const showMenu = canEdit || canPin || canDelete;
   const showPinned = Boolean(post.pinned) && (!boostBy || boostBy.id === post.authorId);
-
-  const copyLink = async (event) => {
-    event.preventDefault();
-    event.stopPropagation();
-    const url = `${window.location.origin}/post/${post.rootId === post.id ? post.id : post.rootId}`;
-    try {
-      await navigator.clipboard.writeText(url);
-      pushToast("Link copied");
-    } catch {
-      pushToast("Couldn't copy the link");
-    }
-    setShareOpen(false);
-  };
 
   const remove = async () => {
     setDeleting(true);
@@ -169,20 +156,7 @@ export function PostCard({ post, boostBy = null }) {
                 <Action label="Bookmark" count={post.bookmarks} pressed={post.bookmarked} onClick={() => toggleBookmark(post.id)} hover="hover:text-[#0f6e6b] dark:hover:text-[#8ee0d8]" active={post.bookmarked ? ui.accent : ""}>
                   <Bookmark className={cx("h-4 w-4", post.bookmarked && "fill-current")} />
                 </Action>
-                <div className="relative">
-                  <Action label="Share" onClick={() => setShareOpen((open) => !open)} hover="hover:text-[#0f6e6b] dark:hover:text-[#8ee0d8]">
-                    <Share className="h-4 w-4" />
-                  </Action>
-                  {shareOpen && (
-                    <button
-                      type="button"
-                      onClick={copyLink}
-                      className={`absolute bottom-10 right-0 z-30 whitespace-nowrap rounded-xl border px-3 py-2 text-[14px] font-semibold shadow-lg ${ui.line} bg-white dark:bg-[#16181c]`}
-                    >
-                      Copy link
-                    </button>
-                  )}
-                </div>
+                <ShareMenu post={post} pushToast={pushToast} />
               </div>
             </div>
           </div>
