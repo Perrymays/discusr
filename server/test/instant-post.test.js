@@ -209,3 +209,42 @@ test("an edit is saved immediately and put back if the model flags it", async ()
     setTextModelOverride(undefined);
   }
 });
+
+test("a profile save returns before a slow model finishes and reverts a flagged bio", async () => {
+  const api = client();
+  const created = await signup(api);
+  const original = "A calm bio about grace.";
+  const kept = await api.fetch("/api/me", { method: "PATCH", body: { bio: original } });
+  assert.equal(kept.status, 200, JSON.stringify(kept.json));
+  assert.equal(kept.json.user.bio, original);
+  let open = () => {};
+  const gate = new Promise((resolve) => {
+    open = resolve;
+  });
+  setTextModelOverride(async () => {
+    await gate;
+    return flaggedModel;
+  });
+  try {
+    const revised = "A revised bio about grace and law.";
+    const started = Date.now();
+    const saved = await api.fetch("/api/me", { method: "PATCH", body: { bio: revised } });
+    const elapsed = Date.now() - started;
+    assert.equal(saved.status, 200, JSON.stringify(saved.json));
+    assert.equal(saved.json.user.bio, revised);
+    assert.ok(elapsed < 400, `profile save took ${elapsed}ms while the model was still waiting`);
+    open();
+    await until(async () => {
+      const row = await one("SELECT bio FROM users WHERE id = ?", [created.json.user.id]);
+      return row && row.bio === original;
+    });
+    const strikes = await one(
+      "SELECT COUNT(*) AS n FROM strikes WHERE user_id = ? AND resolved_at IS NULL",
+      [created.json.user.id],
+    );
+    assert.equal(Number(strikes.n), 1);
+  } finally {
+    open();
+    setTextModelOverride(undefined);
+  }
+});

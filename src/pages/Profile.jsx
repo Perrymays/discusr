@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { BusyLabel } from "../components/BusyLabel";
 import { InnerHeader } from "../components/Chrome";
 import { Avatar } from "../components/Avatar";
 import { EditProfile } from "../components/EditProfile";
@@ -18,6 +19,7 @@ export default function Profile() {
   const user = userByHandle(users, handle);
   const [params, setParams] = useSearchParams();
   const [editing, setEditing] = useState(false);
+  const [openingMessage, setOpeningMessage] = useState(false);
   const tab = params.get("tab") === "replies" ? "replies" : "posts";
   useTitle(user ? user.name : "Profile");
 
@@ -59,21 +61,26 @@ export default function Profile() {
             <span className="mb-1 flex flex-wrap items-center justify-end gap-2">
               <button
                 type="button"
+                disabled={openingMessage}
+                aria-busy={openingMessage}
                 onClick={async () => {
                   if (!self) {
                     navigate(`/login?next=/profile/${user.handle}`);
                     return;
                   }
+                  if (openingMessage) return;
+                  setOpeningMessage(true);
                   try {
                     const id = await startConversation(user.id);
                     navigate(`/messages/${id}`);
                   } catch (error) {
                     pushToast(error.message);
+                    setOpeningMessage(false);
                   }
                 }}
-                className={`rounded-full border px-4 py-1.5 text-[14px] font-bold ${ui.line}`}
+                className={`rounded-full border px-4 py-1.5 text-[14px] font-bold ${ui.line} disabled:opacity-60`}
               >
-                Message
+                <BusyLabel busy={openingMessage} idle="Message" pending="Opening…" />
               </button>
               <FollowButton user={user} />
             </span>

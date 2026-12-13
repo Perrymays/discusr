@@ -94,9 +94,9 @@ export const ui = {
   canvas: "bg-white text-[#0f1419] dark:bg-black dark:text-[#e7e9ea]",
   muted: "text-[#536471] dark:text-[#71767b]",
   line: "border-[#eff3f4] dark:border-[#2f3336]",
-  hover: "hover:bg-[#f7f9f9] dark:hover:bg-white/[0.04]",
+  hover: "hover:bg-[#f7f9f9] active:bg-[#e7eced] dark:hover:bg-white/[0.04] dark:active:bg-white/[0.1]",
   soft: "bg-[#f7f9f9] dark:bg-[#16181c]",
   accent: "text-[#0f6e6b] dark:text-[#8ee0d8]",
-  accentBg: "bg-[#0f6e6b] text-white hover:bg-[#0c5c59]",
-  fill: "bg-[#0f1419] text-white dark:bg-white dark:text-black",
+  accentBg: "bg-[#0f6e6b] text-white hover:bg-[#0c5c59] active:bg-[#094844]",
+  fill: "bg-[#0f1419] text-white active:bg-[#2a3238] dark:bg-white dark:text-black dark:active:bg-[#d7dbdf]",
 };

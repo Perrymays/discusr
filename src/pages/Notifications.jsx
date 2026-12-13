@@ -39,7 +39,7 @@ export default function Notifications() {
                   !item.read && "bg-[#f3faf9] dark:bg-[#0f6e6b]/15",
                 )}
               >
-                {item.type === "strike" || item.type === "suspension" ? (
+                {item.type === "strike" || item.type === "suspension" || item.type === "photo" ? (
                   <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200">
                     <ShieldAlert className="h-5 w-5" />
                   </span>

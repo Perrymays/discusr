@@ -62,6 +62,12 @@ export function moderationWillUseModel() {
   return textOverride !== undefined || Boolean(process.env.MODERATION_API_KEY);
 }
 
+// The function that will judge a photo, captured now so a later test or
+// config change cannot swap the decision out from under an in-flight save.
+export function captureAvatarReview() {
+  return visionFnFrom({});
+}
+
 export function textModel() {
   return process.env.MODERATION_MODEL || DEFAULT_MODERATION_MODEL;
 }

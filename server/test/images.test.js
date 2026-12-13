@@ -19,7 +19,7 @@ delete process.env.ADMIN_PASSWORD;
 
 const { createApp } = await import("../app.js");
 const { one } = await import("../db.js");
-const { setVisionOverride } = await import("../moderate.js");
+const { PHOTO_REJECTION, setVisionOverride } = await import("../moderate.js");
 
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
@@ -104,6 +104,60 @@ test("uploaded images are stored in the database and served with a long cache", 
   assert.ok(bytes.length > 0);
   const missing = await fetch(`${base}/uploads/avatar/missing-photo.png`);
   assert.equal(missing.status, 404);
+});
+
+test("a slow photo review does not block save, and a rejection removes the photo", async () => {
+  const api = client();
+  const stamp = `${Date.now().toString(36)}${Math.random().toString(16).slice(2, 6)}`;
+  const signup = await api.fetch("/api/auth/signup", {
+    method: "POST",
+    body: {
+      name: "Photo Wait",
+      handle: `ph${stamp}`.replace(/[^a-z0-9]/g, "").slice(0, 20),
+      email: `ph${stamp}@example.com`,
+      password: "correct-horse",
+      worldview: "",
+      ageConfirmed: true,
+    },
+  });
+  assert.equal(signup.status, 201, JSON.stringify(signup.json));
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  setVisionOverride(async () => {
+    await gate;
+    return { acceptable: false, category: "other", reason: "A landscape." };
+  });
+  try {
+    const started = Date.now();
+    const saved = await api.fetch("/api/me", { method: "PATCH", body: { photo: PNG } });
+    const elapsed = Date.now() - started;
+    assert.equal(saved.status, 200, JSON.stringify(saved.json));
+    assert.match(saved.json.user.photo, /^\/uploads\/avatar\//);
+    assert.ok(elapsed < 400, `profile photo save took ${elapsed}ms`);
+    release();
+    const userId = signup.json.user.id;
+    let removed = null;
+    for (let attempt = 0; attempt < 50; attempt += 1) {
+      const row = await one("SELECT avatar_url FROM users WHERE id = ?", [userId]);
+      const note = await one(
+        "SELECT body FROM notifications WHERE user_id = ? AND type = 'photo' ORDER BY created_at DESC LIMIT 1",
+        [userId],
+      );
+      if ((row?.avatar_url || null) !== saved.json.user.photo && note) {
+        removed = { photo: row?.avatar_url || null, body: note.body };
+        break;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    assert.ok(removed, "timed out waiting for the photo to be removed");
+    assert.equal(removed.photo, null);
+    assert.equal(removed.body, PHOTO_REJECTION);
+  } finally {
+    release();
+    setVisionOverride(undefined);
+  }
 });
 
 test("a missing profile photo falls back to initials", () => {

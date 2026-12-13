@@ -288,7 +288,15 @@ test("avatar upload, follow, reaction, search, and direct messages", async () =>
   const file = await fetch(`${base}${saved.json.user.photo}`);
   assert.equal(file.status, 200);
   await q("UPDATE users SET is_admin = 1 WHERE id = ?", [adaUser.json.user.id]);
-  const photos = await ada.fetch("/api/admin/overview");
+  let photos = null;
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    photos = await ada.fetch("/api/admin/overview");
+    const reviews = photos.json.photoReviews || [];
+    const approved = reviews.some((item) => item.userId === adaUser.json.user.id && item.status === "approved");
+    const pending = reviews.some((item) => item.userId === adaUser.json.user.id && item.status === "pending");
+    if (approved && pending) break;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
   assert.ok(photos.json.photoReviews.some((item) => item.userId === adaUser.json.user.id && item.status === "approved"));
   assert.ok(photos.json.photoReviews.some((item) => item.userId === adaUser.json.user.id && item.status === "pending"));
 

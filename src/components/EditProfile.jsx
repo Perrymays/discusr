@@ -5,6 +5,7 @@ import { hasProfanity } from "../moderation";
 import { cx, ui } from "../lib";
 import { useApp } from "../state";
 import { Avatar } from "./Avatar";
+import { BusyLabel } from "./BusyLabel";
 import { ImageCrop } from "./ImageCrop";
 
 const BIO_LIMIT = 160;
@@ -22,6 +23,8 @@ export function EditProfile({ onClose }) {
   const [photo, setPhoto] = useState(self.photo || null);
   const [bannerImage, setBannerImage] = useState(self.bannerImage || null);
   const [crop, setCrop] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
 
   useEffect(() => {
     const previous = document.body.style.overflow;
@@ -56,31 +59,38 @@ export function EditProfile({ onClose }) {
   };
 
   const save = async () => {
-    if (!canSave) return;
-    const result = await updateSelf({
-      name: name.trim(),
-      bio: bio.trim(),
-      location: location.trim(),
-      website: website.trim(),
-      worldview,
-      showFaithTag: !hideTag,
-      photo,
-      bannerImage,
-    });
-    if (result?.photoReview?.status === "pending") {
-      pushToast(result.photoReview.message);
+    if (!canSave || savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      const result = await updateSelf({
+        name: name.trim(),
+        bio: bio.trim(),
+        location: location.trim(),
+        website: website.trim(),
+        worldview,
+        showFaithTag: !hideTag,
+        photo,
+        bannerImage,
+      });
+      if (result?.photoReview?.status === "pending") {
+        pushToast(result.photoReview.message);
+        onClose();
+        return;
+      }
+      if (result?.code === "strike" || result?.code === "threat") {
+        pushToast(result.code === "threat"
+          ? "That bio wasn't saved."
+          : `Strike ${result.strikes} of ${result.limit}. The bio wasn't saved.`);
+        return;
+      }
+      if (!result || result.error) return;
+      pushToast("Profile saved");
       onClose();
-      return;
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
-    if (result?.code === "strike" || result?.code === "threat") {
-      pushToast(result.code === "threat"
-        ? "That bio wasn't saved."
-        : `Strike ${result.strikes} of ${result.limit}. The bio wasn't saved.`);
-      return;
-    }
-    if (!result || result.error) return;
-    pushToast("Profile saved");
-    onClose();
   };
 
   const draftUser = { ...self, photo };
@@ -109,7 +119,9 @@ export function EditProfile({ onClose }) {
             <header className={`flex h-[53px] shrink-0 items-center justify-between border-b px-2 ${ui.line}`}>
               <button type="button" onClick={onClose} className={`rounded-full px-3 py-2 text-[15px] ${ui.hover}`}>Cancel</button>
               <h2 id="edit-profile-title" className="text-[16px] font-bold">Edit profile</h2>
-              <button type="button" onClick={save} disabled={!canSave} className={`rounded-full px-4 py-1.5 text-[15px] font-bold ${ui.accentBg} disabled:opacity-40`}>Save</button>
+              <button type="button" onClick={save} disabled={!canSave || saving} aria-busy={saving} className={`rounded-full px-4 py-1.5 text-[15px] font-bold ${ui.accentBg} disabled:opacity-40`}>
+                <BusyLabel busy={saving} idle="Save" pending="Saving…" />
+              </button>
             </header>
             <div className="min-h-0 flex-1 overflow-y-auto">
               <input ref={fileRef} type="file" accept="image/*" className="sr-only" onChange={onFile} />

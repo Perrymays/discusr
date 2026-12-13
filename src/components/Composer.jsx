@@ -5,6 +5,7 @@ import { countChars, countWords, FREE_WORD_LIMIT, hasProfanity, maskProfanity, v
 import { cx, ui, userById } from "../lib";
 import { useApp } from "../state";
 import { Avatar } from "./Avatar";
+import { BusyLabel } from "./BusyLabel";
 import { WordMeter } from "./WordMeter";
 
 function useDraft() {
@@ -177,7 +178,7 @@ export function Composer({ replyToId = null, variant = "page" }) {
             onClick={submit}
             className={`rounded-full px-4 py-1.5 text-[15px] font-bold ${ui.accentBg} disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-[#0f6e6b]`}
           >
-            {posting ? (parent ? "Replying…" : "Posting…") : parent ? "Reply" : "Post"}
+            <BusyLabel busy={posting} idle={parent ? "Reply" : "Post"} pending={parent ? "Replying…" : "Posting…"} />
           </button>
         </header>
       )}
@@ -271,7 +272,7 @@ export function Composer({ replyToId = null, variant = "page" }) {
           <WordMeter words={draft.words} chars={draft.chars} />
           {variant === "inline" && (
             <button type="button" disabled={!canPost || posting} aria-busy={posting} onClick={submit} className={`rounded-full px-4 py-1.5 text-[14px] font-bold ${ui.accentBg} disabled:cursor-not-allowed disabled:opacity-40`}>
-              {posting ? "Replying…" : "Reply"}
+              <BusyLabel busy={posting} idle="Reply" pending="Replying…" />
             </button>
           )}
         </div>

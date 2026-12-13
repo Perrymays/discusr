@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { countChars, countWords, FREE_WORD_LIMIT, POST_CHAR_LIMIT, hasProfanity, maskProfanity } from "../moderation";
 import { ui } from "../lib";
+import { BusyLabel } from "./BusyLabel";
 import { useApp } from "../state";
 import { WordMeter } from "./WordMeter";
 
@@ -44,6 +45,7 @@ export function EditPost({ post, onClose }) {
   const warnRef = useRef(null);
   const onCloseRef = useRef(onClose);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
   onCloseRef.current = onClose;
   const submission = (draft.raw || draft.text).trim();
   const overWords = draft.words > FREE_WORD_LIMIT;
@@ -72,11 +74,13 @@ export function EditPost({ post, onClose }) {
   }, [draft.flagged]);
 
   const save = async () => {
-    if (!canSave) return;
+    if (!canSave || savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     const result = await editPost(post.id, draft.raw || draft.text);
-    setSaving(false);
     if (result?.code === "strike" || result?.code === "threat") {
+      savingRef.current = false;
+      setSaving(false);
       const limit = result.limit || self?.strikeLimit || 3;
       pushToast(result.suspended
         ? `Strike ${result.strikes} of ${limit}. Your account is suspended pending investigation.`
@@ -85,7 +89,11 @@ export function EditPost({ post, onClose }) {
           : `Strike ${result.strikes} of ${limit}. This wasn't saved.`);
       return;
     }
-    if (!result || result.error) return;
+    if (!result || result.error) {
+      savingRef.current = false;
+      setSaving(false);
+      return;
+    }
     pushToast("Post updated");
     onClose();
   };
@@ -106,9 +114,10 @@ export function EditPost({ post, onClose }) {
             data-testid="edit-post-save"
             onClick={save}
             disabled={!canSave}
+            aria-busy={saving}
             className={`rounded-full px-4 py-1.5 text-[15px] font-bold ${ui.accentBg} disabled:opacity-40`}
           >
-            Save
+            <BusyLabel busy={saving} idle="Save" pending="Saving…" />
           </button>
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">

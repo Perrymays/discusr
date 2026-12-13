@@ -32,6 +32,8 @@ test("signed-in home has the avatar menu, centered logo, tabs, and an inline com
   assert.match(home, /aria-label="Feed"/);
   assert.match(composer, /What's on your mind\?/);
   assert.match(composer, /data-testid="home-post"/);
-  assert.match(composer, /posting \? "Posting…" : "Post"/);
+  assert.match(composer, /idle="Post"/);
+  assert.match(composer, /pending="Posting…"/);
+  assert.match(composer, /aria-busy=\{posting\}/);
   assert.doesNotMatch(home, /MenuButton/);
 });

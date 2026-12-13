@@ -332,8 +332,8 @@ export function Drawer() {
         </div>
         <button
           type="button"
-          onClick={async () => {
-            await logout();
+          onClick={() => {
+            logout();
             navigate("/login");
           }}
           className={`mx-3 mt-4 rounded-full px-3 py-3 text-left text-[16px] font-semibold ${ui.hover}`}

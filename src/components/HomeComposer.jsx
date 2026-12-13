@@ -3,6 +3,7 @@ import { countChars, countWords, FREE_WORD_LIMIT, POST_CHAR_LIMIT, hasProfanity,
 import { ui } from "../lib";
 import { useApp } from "../state";
 import { Avatar } from "./Avatar";
+import { BusyLabel } from "./BusyLabel";
 
 function useDraft() {
   const [text, setText] = useState("");
@@ -119,7 +120,7 @@ export function HomeComposer() {
           onClick={submit}
           className={`mt-1 shrink-0 rounded-full px-4 py-1.5 text-[15px] font-bold ${ui.accentBg} disabled:cursor-not-allowed disabled:opacity-40`}
         >
-          {posting ? "Posting…" : "Post"}
+          <BusyLabel busy={posting} idle="Post" pending="Posting…" />
         </button>
       </div>
       {draft.flagged && (
