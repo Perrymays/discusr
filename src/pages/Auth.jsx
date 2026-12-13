@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
+import { BusyLabel } from "../components/BusyLabel";
 import { Logo } from "../components/Logo";
 import { WORLDVIEWS } from "../data";
 import { ui } from "../lib";
@@ -64,8 +65,8 @@ export function Login() {
           Password
           <input type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} className={inputClass} />
         </label>
-        <button type="submit" disabled={busy} className={`mt-2 rounded-full py-3 text-[15px] font-bold ${ui.accentBg} disabled:opacity-50`}>
-          {busy ? "Logging in" : "Log in"}
+        <button type="submit" disabled={busy} aria-busy={busy} className={`mt-2 rounded-full py-3 text-[15px] font-bold ${ui.accentBg} disabled:opacity-50`}>
+          <BusyLabel busy={busy} idle="Log in" pending="Logging in…" />
         </button>
       </form>
       <p className={`mt-4 text-[14px] ${ui.muted}`}>
@@ -166,8 +167,8 @@ export function Signup() {
             I am at least 16 years old and agree to the Community <Link to="/rules" className={`font-semibold underline ${ui.accent}`}>Rules</Link>
           </label>
         </div>
-        <button type="submit" disabled={busy || !form.ageConfirmed} className={`mt-2 rounded-full py-3 text-[15px] font-bold ${ui.accentBg} disabled:opacity-50`}>
-          {busy ? "Creating account" : "Sign up"}
+        <button type="submit" disabled={busy || !form.ageConfirmed} aria-busy={busy} className={`mt-2 rounded-full py-3 text-[15px] font-bold ${ui.accentBg} disabled:opacity-50`}>
+          <BusyLabel busy={busy} idle="Sign up" pending="Signing up…" />
         </button>
       </form>
       <p className={`mt-4 text-[14px] ${ui.muted}`}>
@@ -220,7 +221,9 @@ export function Forgot() {
             Email
             <input type="email" required value={email} onChange={(event) => setEmail(event.target.value)} className={inputClass} />
           </label>
-          <button type="submit" disabled={busy} className={`rounded-full py-3 text-[15px] font-bold ${ui.accentBg} disabled:opacity-50`}>Send reset link</button>
+          <button type="submit" disabled={busy} aria-busy={busy} className={`rounded-full py-3 text-[15px] font-bold ${ui.accentBg} disabled:opacity-50`}>
+            <BusyLabel busy={busy} idle="Send reset link" pending="Sending…" />
+          </button>
         </form>
       )}
     </AuthFrame>
@@ -257,7 +260,9 @@ export function Reset() {
           New password
           <input type="password" required minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="new-password" className={inputClass} />
         </label>
-        <button type="submit" disabled={busy} className={`rounded-full py-3 text-[15px] font-bold ${ui.accentBg} disabled:opacity-50`}>Save password</button>
+        <button type="submit" disabled={busy} aria-busy={busy} className={`rounded-full py-3 text-[15px] font-bold ${ui.accentBg} disabled:opacity-50`}>
+          <BusyLabel busy={busy} idle="Save password" pending="Saving…" />
+        </button>
       </form>
     </AuthFrame>
   );

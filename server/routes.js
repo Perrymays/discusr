@@ -6,13 +6,13 @@ import { notify } from "./enforce.js";
 import { HttpError, assertSameOrigin, asyncRoute, clientIp, rateLimit } from "./http.js";
 import { bannerFor, colorFor, initialsFor, newId, nowIso, sha256 } from "./ids.js";
 import { sendMail } from "./mail.js";
-import { evaluateAvatar, evaluateModeration, moderationWillUseModel, PENDING_PHOTO_MESSAGE, PHOTO_REJECTION } from "./moderate.js";
+import { captureAvatarReview, evaluateAvatar, evaluateModeration, moderationWillUseModel, PENDING_PHOTO_MESSAGE, PHOTO_REJECTION } from "./moderate.js";
 import { FREE_WORD_LIMIT, POST_CHAR_LIMIT, countWords, hasProfanity } from "../src/moderation.js";
 import { FAITH_TAGS } from "../src/faith.js";
 import { isPlatformAdmin, isReservedIdentity, RESERVED_NAME_MESSAGE } from "./names.js";
 import { hashPassword, verifyPassword } from "./passwords.js";
 import { ACCOUNT_STATUSES, INVESTIGATION_OUTCOMES, mainBelief, needsCitation, permissionsFor, policy, resolvesStrikes, traditionFromWorldview } from "./policy.js";
-import { bootstrapFor, presentOnePost, presentPostById, presentUserById, searchContent } from "./serialize.js";
+import { bootstrapFor, presentFollowState, presentOnePost, presentUserById, searchContent } from "./serialize.js";
 import { consumeEmailToken, createSession, currentUser, destroySession, destroyUserSessions, issueEmailToken } from "./session.js";
 import { storageMode, storeImage } from "./storage.js";
 
@@ -325,15 +325,125 @@ async function takeAvatar(user, next) {
   if (next === null || next === "") return { url: null };
   if (typeof next !== "string") throw new HttpError(400, "That image could not be read.");
   if (!next.startsWith("data:")) return { url: await resolveImage(user.avatar_url, next, "avatar") };
-  const decision = await evaluateAvatar(next);
+  const vision = captureAvatarReview();
+  if (!vision) {
+    const decision = await evaluateAvatar(next);
+    const stored = await storeImage({ dataUrl: next, kind: "avatar" });
+    await logPhotoReview(user.id, stored.url, decision.status, decision.reason, decision.detail || "");
+    if (decision.status === "rejected") throw new HttpError(422, PHOTO_REJECTION, { code: "photo" });
+    if (decision.status === "approved") return { url: stored.url };
+    return {
+      url: user.avatar_url || null,
+      photoReview: { status: "pending", message: decision.message || PENDING_PHOTO_MESSAGE },
+    };
+  }
+  // Publish the photo with the save. The vision check runs after the response,
+  // and the photo comes back off the profile if it is rejected.
   const stored = await storeImage({ dataUrl: next, kind: "avatar" });
-  await logPhotoReview(user.id, stored.url, decision.status, decision.reason, decision.detail || "");
-  if (decision.status === "rejected") throw new HttpError(422, PHOTO_REJECTION, { code: "photo" });
-  if (decision.status === "approved") return { url: stored.url };
   return {
-    url: user.avatar_url || null,
-    photoReview: { status: "pending", message: decision.message || PENDING_PHOTO_MESSAGE },
+    url: stored.url,
+    reviewLater: {
+      dataUrl: next,
+      url: stored.url,
+      previous: user.avatar_url || null,
+      vision,
+    },
   };
+}
+
+function queueProfileReview(user, snapshot) {
+  const textChanged = snapshot.next.name !== snapshot.previous.name
+    || snapshot.next.bio !== snapshot.previous.bio
+    || snapshot.next.location !== snapshot.previous.location;
+  if (!snapshot.avatar && !(textChanged && moderationWillUseModel())) return;
+  setImmediate(() => {
+    reviewProfileInBackground(user, snapshot).catch((error) => {
+      console.error(`[moderation] background profile review failed: ${error.message}`);
+    });
+  });
+}
+
+async function revertProfileField(userId, field, snapshot) {
+  if (field === "name") {
+    await q(
+      "UPDATE users SET name = ?, initials = ? WHERE id = ? AND name = ?",
+      [snapshot.previous.name, snapshot.previous.initials, userId, snapshot.next.name],
+    );
+    const row = await one("SELECT name FROM users WHERE id = ?", [userId]);
+    return Boolean(row && row.name === snapshot.previous.name);
+  }
+  if (field === "bio") {
+    await q("UPDATE users SET bio = ? WHERE id = ? AND bio = ?", [snapshot.previous.bio, userId, snapshot.next.bio]);
+    const row = await one("SELECT bio FROM users WHERE id = ?", [userId]);
+    return Boolean(row && row.bio === snapshot.previous.bio);
+  }
+  await q(
+    "UPDATE users SET location = ? WHERE id = ? AND location = ?",
+    [snapshot.previous.location, userId, snapshot.next.location],
+  );
+  const row = await one("SELECT location FROM users WHERE id = ?", [userId]);
+  return Boolean(row && (row.location || "") === (snapshot.previous.location || ""));
+}
+
+async function reviewAvatarInBackground(user, job) {
+  const decision = await evaluateAvatar(job.dataUrl, { vision: job.vision });
+  await logPhotoReview(user.id, job.url, decision.status, decision.reason, decision.detail || "");
+  if (decision.status === "approved") return;
+  await q("UPDATE users SET avatar_url = ? WHERE id = ? AND avatar_url = ?", [job.previous, user.id, job.url]);
+  const row = await one("SELECT avatar_url FROM users WHERE id = ?", [user.id]);
+  const current = row?.avatar_url || null;
+  if (current !== (job.previous || null)) return;
+  const message = decision.status === "rejected" ? PHOTO_REJECTION : (decision.message || PENDING_PHOTO_MESSAGE);
+  await notify({
+    userId: user.id,
+    type: "photo",
+    actorId: null,
+    title: "Profile photo",
+    body: message,
+    href: `/profile/${user.handle}`,
+  });
+}
+
+async function reviewProfileInBackground(user, snapshot) {
+  if (snapshot.avatar) await reviewAvatarInBackground(user, snapshot.avatar);
+  if (!moderationWillUseModel()) return;
+  for (const field of ["name", "bio", "location"]) {
+    if (snapshot.next[field] !== snapshot.previous[field]) {
+      const decision = await evaluateModeration({ text: snapshot.next[field], source: field });
+      if (!decision.allowed) {
+        const reverted = await revertProfileField(user.id, field, snapshot);
+        if (reverted) await applyDecision(user, decision, field);
+      }
+    }
+  }
+}
+
+function queueTextRemoval(user, snapshot) {
+  if (!moderationWillUseModel()) return;
+  setImmediate(() => {
+    reviewTextRemoval(user, snapshot).catch((error) => {
+      console.error(`[moderation] background review failed: ${error.message}`);
+    });
+  });
+}
+
+async function reviewTextRemoval(user, snapshot) {
+  const decision = await evaluateModeration({ text: snapshot.text, source: snapshot.source });
+  if (decision.allowed) return;
+  if (snapshot.kind === "message") {
+    const current = await one("SELECT body FROM messages WHERE id = ?", [snapshot.id]);
+    if (!current || current.body !== snapshot.text) return;
+    await q("DELETE FROM messages WHERE id = ? AND body = ?", [snapshot.id, snapshot.text]);
+    if (await one("SELECT id FROM messages WHERE id = ?", [snapshot.id])) return;
+  } else if (snapshot.kind === "appeal") {
+    const current = await one("SELECT body FROM appeals WHERE id = ?", [snapshot.id]);
+    if (!current || current.body !== snapshot.text) return;
+    await q("DELETE FROM appeals WHERE id = ? AND body = ?", [snapshot.id, snapshot.text]);
+    if (await one("SELECT id FROM appeals WHERE id = ?", [snapshot.id])) return;
+  } else {
+    return;
+  }
+  await applyDecision(user, decision, snapshot.source);
 }
 
 api.patch("/me", asyncRoute(async (req, res) => {
@@ -349,30 +459,32 @@ api.patch("/me", asyncRoute(async (req, res) => {
   if (name !== user.name.trim()) assertPublicIdentity(name, user);
   if (location !== String(user.location || "").trim()) assertPublicIdentity(location, user);
   const avatar = await takeAvatar(user, body.photo);
-  if (name !== user.name.trim()) {
-    const decision = await evaluateModeration({ text: name, source: "name" });
-    await rejectIfBlocked(user, decision, "name");
-  }
-  if (location !== String(user.location || "").trim()) {
-    const decision = await evaluateModeration({ text: location, source: "location" });
-    await rejectIfBlocked(user, decision, "location");
-  }
-  if (bio !== user.bio) {
-    const decision = await evaluateModeration({ text: bio, source: "bio" });
-    await rejectIfBlocked(user, decision, "bio");
-  }
+  const savedBio = bio.trim();
+  if (name !== user.name.trim()) await assertLocalModeration(user, { text: name, source: "name" });
+  if (location !== String(user.location || "").trim()) await assertLocalModeration(user, { text: location, source: "location" });
+  if (bio !== user.bio) await assertLocalModeration(user, { text: bio, source: "bio" });
   const website = body.website === undefined ? user.website : cleanWebsite(body.website);
   const banner = await resolveImage(user.banner_url, body.bannerImage, "banner");
   const showFaith = body.showFaithTag === undefined ? user.show_faith_tag : (body.showFaithTag ? 1 : 0);
   await q(
     `UPDATE users SET name = ?, bio = ?, location = ?, website = ?, worldview = ?, tradition = ?,
      show_faith_tag = ?, initials = ?, avatar_url = ?, banner_url = ? WHERE id = ?`,
-    [name, bio.trim(), location, website, worldview, traditionFromWorldview(worldview), showFaith, initialsFor(name), avatar.url, banner, user.id],
+    [name, savedBio, location, website, worldview, traditionFromWorldview(worldview), showFaith, initialsFor(name), avatar.url, banner, user.id],
   );
   const fresh = await one("SELECT * FROM users WHERE id = ?", [user.id]);
   res.json({
     user: await presentUserById(user.id, fresh),
     ...(avatar.photoReview ? { photoReview: avatar.photoReview } : {}),
+  });
+  queueProfileReview(user, {
+    previous: {
+      name: user.name,
+      bio: user.bio,
+      location: user.location || "",
+      initials: user.initials,
+    },
+    next: { name, bio: savedBio, location },
+    avatar: avatar.reviewLater || null,
   });
 }));
 
@@ -556,7 +668,7 @@ api.post("/posts/:id/react", asyncRoute(async (req, res) => {
       });
     }
   }
-  res.json({ post: await presentPostById(post.id, user.id) });
+  res.json({ post: await presentOnePost(post.id, user.id) });
 }));
 
 api.patch("/posts/:id", asyncRoute(async (req, res) => {
@@ -633,7 +745,7 @@ api.post("/posts/:id/boost", asyncRoute(async (req, res) => {
       href: `/post/${post.root_id}`,
     });
   }
-  res.json({ post: await presentPostById(post.id, user.id), boost });
+  res.json({ post: await presentOnePost(post.id, user.id), boost });
 }));
 
 api.post("/posts/:id/pin", asyncRoute(async (req, res) => {
@@ -650,7 +762,7 @@ api.post("/posts/:id/pin", asyncRoute(async (req, res) => {
     await q("UPDATE users SET pinned_post_id = ? WHERE id = ?", [post.id, user.id]);
     if (previous) unpinnedId = previous;
   }
-  res.json({ post: await presentPostById(post.id, user.id), unpinnedId });
+  res.json({ post: await presentOnePost(post.id, user.id), unpinnedId });
 }));
 
 api.post("/follows/:id", asyncRoute(async (req, res) => {
@@ -672,11 +784,8 @@ api.post("/follows/:id", asyncRoute(async (req, res) => {
       href: `/profile/${user.handle}`,
     });
   }
-  const freshSelf = await one("SELECT * FROM users WHERE id = ?", [user.id]);
-  res.json({
-    user: await presentUserById(target.id, freshSelf),
-    self: await presentUserById(user.id, freshSelf),
-  });
+  const presented = await presentFollowState(user, target.id);
+  res.json(presented);
 }));
 
 api.post("/notifications/:id/read", asyncRoute(async (req, res) => {
@@ -736,8 +845,7 @@ api.post("/conversations/:id/messages", asyncRoute(async (req, res) => {
   const text = String(requireFields(req.body).text || "").trim();
   if (!text) throw new HttpError(400, "Write a message first.");
   if (text.length > 2000) throw new HttpError(400, "That message is too long.");
-  const decision = await evaluateModeration({ text, source: "dm" });
-  await rejectIfBlocked(user, decision, "dm");
+  await assertLocalModeration(user, { text, source: "dm" });
   const id = newId();
   const created = nowIso();
   await q(
@@ -749,6 +857,7 @@ api.post("/conversations/:id/messages", asyncRoute(async (req, res) => {
     [created, req.params.id, user.id],
   );
   res.status(201).json({ message: { id, senderId: user.id, text, time: "now" } });
+  queueTextRemoval(user, { kind: "message", id, text, source: "dm" });
 }));
 
 api.get("/appeals", asyncRoute(async (req, res) => {
@@ -773,8 +882,7 @@ api.post("/appeals", asyncRoute(async (req, res) => {
   if (body.length < 10 || body.length > 2000) throw new HttpError(400, "Write at least a few sentences, up to 2000 characters.");
   const open = Number((await one("SELECT COUNT(*) AS n FROM appeals WHERE user_id = ? AND status = 'received'", [user.id])).n);
   if (open >= 20) throw new HttpError(400, `You already have appeals waiting. A suspension is pending investigation. ${INVESTIGATION_OUTCOMES}`);
-  const decision = await evaluateModeration({ text: body, source: "appeal" });
-  await rejectIfBlocked(user, decision, "appeal");
+  await assertLocalModeration(user, { text: body, source: "appeal" });
   if (strikeId) {
     const strike = await one("SELECT id FROM strikes WHERE id = ? AND user_id = ?", [strikeId, user.id]);
     if (!strike) throw new HttpError(404, "That strike isn't on your account.");
@@ -785,6 +893,7 @@ api.post("/appeals", asyncRoute(async (req, res) => {
     [id, user.id, strikeId, body, nowIso()],
   );
   res.status(201).json({ appeal: { id, status: "received" } });
+  queueTextRemoval(user, { kind: "appeal", id, text: body, source: "appeal" });
 }));
 
 api.get("/admin/overview", asyncRoute(async (req, res) => {

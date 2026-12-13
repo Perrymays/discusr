@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, Outlet, Route, Routes, useLocation } from "react-router-dom";
 import { BottomNav, ComposeFab, Drawer, RightRail, SideNav, Toasts } from "./components/Chrome";
 import { Logo } from "./components/Logo";
@@ -21,6 +21,7 @@ import Topic from "./pages/Topic";
 import Appeals from "./pages/Appeals";
 import Admin from "./pages/Admin";
 import { Forgot, Login, Reset, Signup, Verify } from "./pages/Auth";
+import { BusyLabel } from "./components/BusyLabel";
 import { ui } from "./lib";
 import { useApp } from "./state";
 
@@ -36,6 +37,37 @@ function RequireAdmin() {
   if (!self) return <Navigate to="/login?next=/admin" replace />;
   if (!self.isAdmin) return <Navigate to="/" replace />;
   return <Admin />;
+}
+
+function ResendLink({ resendVerification, pushToast, refresh }) {
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  return (
+    <button
+      type="button"
+      disabled={busy}
+      aria-busy={busy}
+      className={`font-semibold ${ui.accent} disabled:opacity-60`}
+      onClick={async () => {
+        if (busyRef.current) return;
+        busyRef.current = true;
+        setBusy(true);
+        try {
+          const data = await resendVerification();
+          pushToast(data.devVerifyUrl ? "Verification link ready in the server log" : "Verification email sent");
+          if (data.devVerifyUrl) pushToast("Open the link from your signup screen or the server log");
+          await refresh();
+        } catch (error) {
+          pushToast(error.message);
+        } finally {
+          busyRef.current = false;
+          setBusy(false);
+        }
+      }}
+    >
+      <BusyLabel busy={busy} idle="Resend the link" pending="Sending…" />
+    </button>
+  );
 }
 
 function AccountBanner() {
@@ -68,22 +100,7 @@ function AccountBanner() {
     return (
       <p className={`border-b px-4 py-3 text-[14px] leading-5 ${ui.line} ${ui.muted}`}>
         Verify {self.email} when you can.{" "}
-        <button
-          type="button"
-          className={`font-semibold ${ui.accent}`}
-          onClick={async () => {
-            try {
-              const data = await resendVerification();
-              pushToast(data.devVerifyUrl ? "Verification link ready in the server log" : "Verification email sent");
-              if (data.devVerifyUrl) pushToast("Open the link from your signup screen or the server log");
-              await refresh();
-            } catch (error) {
-              pushToast(error.message);
-            }
-          }}
-        >
-          Resend the link
-        </button>
+        <ResendLink resendVerification={resendVerification} pushToast={pushToast} refresh={refresh} />
       </p>
     );
   }

@@ -27,9 +27,17 @@ export function AppProvider({ children }) {
   const [toasts, setToasts] = useState([]);
   const [ready, setReady] = useState(false);
   const selfRef = useRef(null);
+  const postsRef = useRef(posts);
+  const usersRef = useRef(users);
+  const boostsRef = useRef(boosts);
+  const chainsRef = useRef(new Map());
+  const gensRef = useRef(new Map());
 
   const self = users.find((user) => user.isSelf) || null;
   selfRef.current = self;
+  postsRef.current = posts;
+  usersRef.current = users;
+  boostsRef.current = boosts;
 
   const pushToast = useCallback((text) => {
     const id = `${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -77,8 +85,41 @@ export function AppProvider({ children }) {
   }, [showFaithTag]);
 
   const replacePost = useCallback((post) => {
-    setPosts((prev) => prev.map((item) => (item.id === post.id ? post : item)));
+    setPosts((prev) => {
+      const next = prev.map((item) => (item.id === post.id ? post : item));
+      postsRef.current = next;
+      return next;
+    });
   }, []);
+
+  const runToggle = useCallback((key, { apply, request, reconcile }) => {
+    if (!selfRef.current) {
+      pushToast("Log in to do that.");
+      return Promise.resolve({ error: true, auth: true });
+    }
+    const gen = (gensRef.current.get(key) || 0) + 1;
+    gensRef.current.set(key, gen);
+    const snapshot = apply();
+    if (!snapshot) return Promise.resolve({ error: true });
+    const previous = chainsRef.current.get(key) || Promise.resolve();
+    const run = previous.then(async () => {
+      try {
+        const data = await request();
+        if (gensRef.current.get(key) === gen) reconcile(data);
+        return data;
+      } catch (error) {
+        if (gensRef.current.get(key) === gen) snapshot.restore();
+        if (error.body?.code === "strike" || error.body?.code === "threat") {
+          await refresh();
+          return error.body;
+        }
+        pushToast(error.message || "That didn't work.");
+        return { error: true };
+      }
+    });
+    chainsRef.current.set(key, run.then(() => {}, () => {}));
+    return run;
+  }, [pushToast, refresh]);
 
   const guarded = useCallback(async (fn) => {
     if (!selfRef.current) {
@@ -139,54 +180,141 @@ export function AppProvider({ children }) {
       return data;
     },
     logout: async () => {
-      await api("/api/auth/logout", { method: "POST", body: {} });
-      await refresh();
+      setUsers((prev) => {
+        const next = prev.map((user) => (user.isSelf ? { ...user, isSelf: false } : user));
+        usersRef.current = next;
+        return next;
+      });
+      setNotifications([]);
+      setConversations([]);
+      try {
+        await api("/api/auth/logout", { method: "POST", body: {} });
+      } catch (error) {
+        pushToast(error.message);
+      }
+      try {
+        await refresh();
+      } catch {
+        // The screen already shows a signed-out session.
+      }
     },
     resendVerification: () => api("/api/auth/resend-verification", { method: "POST", body: {} }),
     changePassword: (current, next) => api("/api/auth/password", { method: "POST", body: { current, next } }),
-    toggleLike: (id) => guarded(async () => {
-      const data = await api(`/api/posts/${id}/react`, { method: "POST", body: { kind: "like" } });
-      replacePost(data.post);
-      return data;
+    toggleLike: (id) => runToggle(`like:${id}`, {
+      apply: () => flipPost(postsRef, setPosts, id, (post) => ({
+        ...post,
+        liked: !post.liked,
+        likes: Math.max(0, post.likes + (post.liked ? -1 : 1)),
+      })),
+      request: () => api(`/api/posts/${id}/react`, { method: "POST", body: { kind: "like" } }),
+      reconcile: (data) => replacePost(data.post),
     }),
-    toggleWellArgued: (id) => guarded(async () => {
-      const data = await api(`/api/posts/${id}/react`, { method: "POST", body: { kind: "well_argued" } });
-      replacePost(data.post);
-      return data;
+    toggleWellArgued: (id) => runToggle(`well:${id}`, {
+      apply: () => flipPost(postsRef, setPosts, id, (post) => ({
+        ...post,
+        wellArguedByMe: !post.wellArguedByMe,
+        wellArgued: Math.max(0, post.wellArgued + (post.wellArguedByMe ? -1 : 1)),
+      })),
+      request: () => api(`/api/posts/${id}/react`, { method: "POST", body: { kind: "well_argued" } }),
+      reconcile: (data) => replacePost(data.post),
     }),
-    toggleRepost: (id) => guarded(async () => {
-      const data = await api(`/api/posts/${id}/react`, { method: "POST", body: { kind: "repost" } });
-      replacePost(data.post);
-      pushToast(data.post.reposted ? "Reposted" : "Repost removed");
-      return data;
+    toggleRepost: (id) => runToggle(`repost:${id}`, {
+      apply: () => flipPost(postsRef, setPosts, id, (post) => ({
+        ...post,
+        reposted: !post.reposted,
+        reposts: Math.max(0, post.reposts + (post.reposted ? -1 : 1)),
+      })),
+      request: () => api(`/api/posts/${id}/react`, { method: "POST", body: { kind: "repost" } }),
+      reconcile: (data) => {
+        replacePost(data.post);
+        pushToast(data.post.reposted ? "Reposted" : "Repost removed");
+      },
     }),
-    toggleBookmark: (id) => guarded(async () => {
-      const data = await api(`/api/posts/${id}/react`, { method: "POST", body: { kind: "bookmark" } });
-      replacePost(data.post);
-      pushToast(data.post.bookmarked ? "Saved to Bookmarks" : "Removed from Bookmarks");
-      return data;
+    toggleBookmark: (id) => runToggle(`bookmark:${id}`, {
+      apply: () => flipPost(postsRef, setPosts, id, (post) => ({
+        ...post,
+        bookmarked: !post.bookmarked,
+        bookmarks: Math.max(0, post.bookmarks + (post.bookmarked ? -1 : 1)),
+      })),
+      request: () => api(`/api/posts/${id}/react`, { method: "POST", body: { kind: "bookmark" } }),
+      reconcile: (data) => {
+        replacePost(data.post);
+        pushToast(data.post.bookmarked ? "Saved to Bookmarks" : "Removed from Bookmarks");
+      },
     }),
-    toggleBoost: (id) => guarded(async () => {
-      const data = await api(`/api/posts/${id}/boost`, { method: "POST", body: {} });
-      replacePost(data.post);
-      const me = selfRef.current?.id;
-      setBoosts((prev) => {
-        const without = prev.filter((boost) => !(boost.userId === me && boost.postId === id));
-        return data.boost ? [data.boost, ...without] : without;
-      });
-      pushToast(data.boost ? "Boosted" : "Boost removed");
-      return data;
+    toggleBoost: (id) => runToggle(`boost:${id}`, {
+      apply: () => {
+        const post = postsRef.current.find((item) => item.id === id);
+        if (!post) return null;
+        const boosted = !post.boosted;
+        const me = selfRef.current?.id;
+        const postsBefore = postsRef.current;
+        const boostsBefore = boostsRef.current;
+        const nextPosts = postsBefore.map((item) => (
+          item.id === id ? { ...item, boosted, boosts: Math.max(0, item.boosts + (boosted ? 1 : -1)) } : item
+        ));
+        const nextBoosts = boostsBefore.filter((boost) => !(boost.userId === me && boost.postId === id));
+        if (boosted) nextBoosts.unshift({ userId: me, postId: id, sort: Date.now() });
+        postsRef.current = nextPosts;
+        boostsRef.current = nextBoosts;
+        setPosts(nextPosts);
+        setBoosts(nextBoosts);
+        return {
+          restore() {
+            postsRef.current = postsBefore;
+            boostsRef.current = boostsBefore;
+            setPosts(postsBefore);
+            setBoosts(boostsBefore);
+          },
+        };
+      },
+      request: () => api(`/api/posts/${id}/boost`, { method: "POST", body: {} }),
+      reconcile: (data) => {
+        replacePost(data.post);
+        const me = selfRef.current?.id;
+        setBoosts((prev) => {
+          const without = prev.filter((boost) => !(boost.userId === me && boost.postId === id));
+          const next = data.boost ? [data.boost, ...without] : without;
+          boostsRef.current = next;
+          return next;
+        });
+        pushToast(data.boost ? "Boosted" : "Boost removed");
+      },
     }),
-    togglePin: (id) => guarded(async () => {
-      const data = await api(`/api/posts/${id}/pin`, { method: "POST", body: {} });
-      setPosts((prev) => prev.map((item) => {
-        if (item.id === data.post.id) return data.post;
-        if (data.unpinnedId && item.id === data.unpinnedId) return { ...item, pinned: false };
-        if (data.post.pinned && item.authorId === data.post.authorId && item.pinned) return { ...item, pinned: false };
-        return item;
-      }));
-      pushToast(data.post.pinned ? "Pinned to your profile" : "Unpinned");
-      return data;
+    togglePin: (id) => runToggle(`pin:${id}`, {
+      apply: () => {
+        const before = postsRef.current;
+        const post = before.find((item) => item.id === id);
+        if (!post) return null;
+        const pinning = !post.pinned;
+        const next = before.map((item) => {
+          if (item.id === id) return { ...item, pinned: pinning };
+          if (pinning && item.authorId === post.authorId && item.pinned) return { ...item, pinned: false };
+          return item;
+        });
+        postsRef.current = next;
+        setPosts(next);
+        return {
+          restore() {
+            postsRef.current = before;
+            setPosts(before);
+          },
+        };
+      },
+      request: () => api(`/api/posts/${id}/pin`, { method: "POST", body: {} }),
+      reconcile: (data) => {
+        setPosts((prev) => {
+          const next = prev.map((item) => {
+            if (item.id === data.post.id) return data.post;
+            if (data.unpinnedId && item.id === data.unpinnedId) return { ...item, pinned: false };
+            if (data.post.pinned && item.authorId === data.post.authorId && item.pinned) return { ...item, pinned: false };
+            return item;
+          });
+          postsRef.current = next;
+          return next;
+        });
+        pushToast(data.post.pinned ? "Pinned to your profile" : "Unpinned");
+      },
     }),
     editPost: (id, text) => guarded(async () => {
       const next = String(text || "").replace(/\u0000/g, "").replace(/\u200b/g, "").trim();
@@ -206,25 +334,111 @@ export function AppProvider({ children }) {
       }
     }),
     deletePost: (id) => guarded(async () => {
-      await api(`/api/posts/${id}`, { method: "DELETE" });
-      setPosts((prev) => prev.filter((post) => post.id !== id));
-      setBoosts((prev) => prev.filter((boost) => boost.postId !== id));
-      pushToast("Post deleted");
-      return { ok: true };
+      const postsBefore = postsRef.current;
+      const boostsBefore = boostsRef.current;
+      const nextPosts = postsBefore.filter((post) => post.id !== id);
+      const nextBoosts = boostsBefore.filter((boost) => boost.postId !== id);
+      postsRef.current = nextPosts;
+      boostsRef.current = nextBoosts;
+      setPosts(nextPosts);
+      setBoosts(nextBoosts);
+      try {
+        await api(`/api/posts/${id}`, { method: "DELETE" });
+        pushToast("Post deleted");
+        return { ok: true };
+      } catch (error) {
+        postsRef.current = postsBefore;
+        boostsRef.current = boostsBefore;
+        setPosts(postsBefore);
+        setBoosts(boostsBefore);
+        throw error;
+      }
     }),
     updateSelf: (patch) => guarded(async () => {
-      const data = await api("/api/me", { method: "PATCH", body: patch });
-      await refresh();
-      return data;
+      const me = selfRef.current;
+      const before = usersRef.current;
+      const nextName = patch.name !== undefined ? String(patch.name).trim() : me.name;
+      const localPhoto = typeof patch.photo === "string" && patch.photo.startsWith("data:") ? patch.photo : null;
+      const localBanner = typeof patch.bannerImage === "string" && patch.bannerImage.startsWith("data:") ? patch.bannerImage : null;
+      const optimistic = before.map((user) => {
+        if (user.id !== me.id) return user;
+        return {
+          ...user,
+          name: nextName,
+          bio: patch.bio !== undefined ? String(patch.bio).trim() : user.bio,
+          location: patch.location !== undefined ? String(patch.location).trim() : user.location,
+          website: patch.website !== undefined ? String(patch.website).trim() : user.website,
+          worldview: patch.worldview !== undefined ? patch.worldview : user.worldview,
+          showFaithTag: patch.showFaithTag !== undefined ? Boolean(patch.showFaithTag) : user.showFaithTag,
+          initials: initialsOf(nextName),
+          photo: patch.photo === undefined ? user.photo : (localPhoto || patch.photo || null),
+          bannerImage: patch.bannerImage === undefined ? user.bannerImage : (localBanner || patch.bannerImage || null),
+        };
+      });
+      usersRef.current = optimistic;
+      setUsers(optimistic);
+      if (patch.showFaithTag !== undefined) setShowFaithTagState(Boolean(patch.showFaithTag));
+      try {
+        const data = await api("/api/me", { method: "PATCH", body: patch });
+        const pendingPhoto = data.photoReview?.status === "pending";
+        setUsers((prev) => {
+          const next = prev.map((user) => {
+            if (user.id !== me.id) return user;
+            return {
+              ...user,
+              ...data.user,
+              photo: pendingPhoto ? data.user.photo : (localPhoto || data.user.photo),
+              bannerImage: localBanner && data.user.bannerImage ? localBanner : data.user.bannerImage,
+            };
+          });
+          usersRef.current = next;
+          return next;
+        });
+        if (data.user) setShowFaithTagState(Boolean(data.user.showFaithTag));
+        return data;
+      } catch (error) {
+        usersRef.current = before;
+        setUsers(before);
+        setShowFaithTagState(Boolean(me.showFaithTag));
+        throw error;
+      }
     }),
-    toggleFollow: (userId) => guarded(async () => {
-      const data = await api(`/api/follows/${userId}`, { method: "POST", body: {} });
-      setUsers((prev) => prev.map((user) => {
-        if (user.id === data.user.id) return data.user;
-        if (user.id === data.self.id) return data.self;
-        return user;
-      }));
-      return data;
+    toggleFollow: (userId) => runToggle(`follow:${userId}`, {
+      apply: () => {
+        const before = usersRef.current;
+        const target = before.find((user) => user.id === userId);
+        if (!target || target.isSelf) return null;
+        const followed = !target.followedByMe;
+        const next = before.map((user) => {
+          if (user.id === userId) {
+            return { ...user, followedByMe: followed, followers: Math.max(0, user.followers + (followed ? 1 : -1)) };
+          }
+          if (user.isSelf) {
+            return { ...user, followingCount: Math.max(0, user.followingCount + (followed ? 1 : -1)) };
+          }
+          return user;
+        });
+        usersRef.current = next;
+        setUsers(next);
+        return {
+          restore() {
+            usersRef.current = before;
+            setUsers(before);
+          },
+        };
+      },
+      request: () => api(`/api/follows/${userId}`, { method: "POST", body: {} }),
+      reconcile: (data) => {
+        setUsers((prev) => {
+          const next = prev.map((user) => {
+            if (user.id === data.user?.id) return data.user;
+            if (user.id === data.self?.id) return data.self;
+            return user;
+          });
+          usersRef.current = next;
+          return next;
+        });
+      },
     }),
     addPost: (input) => guarded(async () => {
       const me = selfRef.current;
@@ -290,25 +504,67 @@ export function AppProvider({ children }) {
       }
     },
     sendMessage: (conversationId, text) => guarded(async () => {
-      const data = await api(`/api/conversations/${conversationId}/messages`, { method: "POST", body: { text } });
+      const me = selfRef.current;
+      const tempId = `pending-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+      const optimistic = { id: tempId, senderId: me.id, text: String(text || "").trim(), time: "now" };
       setConversations((prev) => prev.map((conversation) => (
         conversation.id === conversationId
-          ? { ...conversation, unread: 0, messages: [...conversation.messages, data.message] }
+          ? { ...conversation, unread: 0, messages: [...conversation.messages, optimistic] }
           : conversation
       )));
-      return data;
+      try {
+        const data = await api(`/api/conversations/${conversationId}/messages`, { method: "POST", body: { text } });
+        setConversations((prev) => prev.map((conversation) => (
+          conversation.id === conversationId
+            ? { ...conversation, unread: 0, messages: conversation.messages.map((message) => (message.id === tempId ? data.message : message)) }
+            : conversation
+        )));
+        return data;
+      } catch (error) {
+        setConversations((prev) => prev.map((conversation) => (
+          conversation.id === conversationId
+            ? { ...conversation, messages: conversation.messages.filter((message) => message.id !== tempId) }
+            : conversation
+        )));
+        throw error;
+      }
     }),
     startConversation: async (userId) => {
       const data = await api("/api/conversations", { method: "POST", body: { userId } });
-      await refresh();
+      setConversations((prev) => (
+        prev.some((conversation) => conversation.id === data.id)
+          ? prev
+          : [{ id: data.id, participantId: userId, unread: 0, messages: [], updatedAt: new Date().toISOString() }, ...prev]
+      ));
       return data.id;
     },
   }), [
     users, posts, boosts, notifications, conversations, theme, showFaithTag, drawerOpen, toasts,
-    self, ready, sealLimits, strikeLimit, pushToast, refresh, setShowFaithTag, guarded, replacePost,
+    self, ready, sealLimits, strikeLimit, pushToast, refresh, setShowFaithTag, guarded, replacePost, runToggle,
   ]);
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
+}
+
+function initialsOf(name) {
+  const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
+  const letters = ((parts[0]?.[0] || "") + (parts[1]?.[0] || "")).toUpperCase();
+  return letters || "D";
+}
+
+function flipPost(postsRef, setPosts, id, mutate) {
+  const before = postsRef.current;
+  const post = before.find((item) => item.id === id);
+  if (!post) return null;
+  const next = before.map((item) => (item.id === id ? mutate(post) : item));
+  postsRef.current = next;
+  setPosts(next);
+  return {
+    restore() {
+      postsRef.current = before;
+      setPosts(before);
+    },
+  };
 }
 
 export function useApp() {

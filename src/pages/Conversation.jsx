@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { Avatar } from "../components/Avatar";
+import { BusyLabel } from "../components/BusyLabel";
 import { useTitle } from "../useTitle";
 import { hasProfanity } from "../moderation";
 import { cx, ui, userById } from "../lib";
@@ -13,6 +14,8 @@ export default function Conversation() {
   const conversation = conversations.find((item) => item.id === id);
   const person = conversation ? userById(users, conversation.participantId) : null;
   const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const sendingRef = useRef(false);
   useTitle(person ? person.name : "Message");
 
   useEffect(() => {
@@ -32,19 +35,30 @@ export default function Conversation() {
 
   const submit = async (event) => {
     event.preventDefault();
-    if (!text.trim()) return;
-    const result = await sendMessage(conversation.id, text);
-    if (result?.code === "strike" || result?.code === "threat") {
-      const limit = result.limit || 3;
-      pushToast(result.suspended
-        ? `Strike ${result.strikes} of ${limit}. Your account is suspended pending investigation.`
-        : result.code === "threat"
-          ? "Threats of violence aren't allowed. This wasn't sent."
-          : `Strike ${result.strikes} of ${limit}. This wasn't sent.`);
-      return;
-    }
-    if (!result || result.error) return;
+    const outgoing = text;
+    if (!outgoing.trim() || sendingRef.current) return;
+    sendingRef.current = true;
+    setSending(true);
     setText("");
+    try {
+      const result = await sendMessage(conversation.id, outgoing);
+      if (result?.code === "strike" || result?.code === "threat") {
+        const limit = result.limit || 3;
+        pushToast(result.suspended
+          ? `Strike ${result.strikes} of ${limit}. Your account is suspended pending investigation.`
+          : result.code === "threat"
+            ? "Threats of violence aren't allowed. This wasn't sent."
+            : `Strike ${result.strikes} of ${limit}. This wasn't sent.`);
+        setText(outgoing);
+        return;
+      }
+      if (!result || result.error) {
+        setText(outgoing);
+      }
+    } finally {
+      sendingRef.current = false;
+      setSending(false);
+    }
   };
 
   return (
@@ -97,8 +111,8 @@ export default function Conversation() {
             className={`w-full rounded-full border bg-transparent px-4 py-2.5 text-[15px] outline-none focus:border-[#0f6e6b] ${ui.line}`}
           />
         </label>
-        <button type="submit" disabled={!text.trim()} className={`rounded-full px-4 py-2 text-[14px] font-bold ${ui.accentBg} disabled:opacity-40`}>
-          Send
+        <button type="submit" disabled={sending || !text.trim()} aria-busy={sending} className={`rounded-full px-4 py-2 text-[14px] font-bold ${ui.accentBg} disabled:opacity-40`}>
+          <BusyLabel busy={sending} idle="Send" pending="Sending…" />
         </button>
       </form>
     </div>

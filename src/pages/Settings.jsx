@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { BusyLabel } from "../components/BusyLabel";
 import { InnerHeader } from "../components/Chrome";
 import { SealProgress } from "../components/Seal";
 import { useTitle } from "../useTitle";
@@ -122,14 +123,14 @@ function AccountSection({ self, changePassword, pushToast, logout }) {
           New password
           <input type="password" value={next} onChange={(event) => setNext(event.target.value)} autoComplete="new-password" minLength={8} className={inputClass} />
         </label>
-        <button type="submit" disabled={busy || next.length < 8} className={`rounded-full px-4 py-2 text-[14px] font-bold ${ui.accentBg} disabled:opacity-40`}>
-          Change password
+        <button type="submit" disabled={busy || next.length < 8} aria-busy={busy} className={`rounded-full px-4 py-2 text-[14px] font-bold ${ui.accentBg} disabled:opacity-40`}>
+          <BusyLabel busy={busy} idle="Change password" pending="Saving…" />
         </button>
       </form>
       <button
         type="button"
-        onClick={async () => {
-          await logout();
+        onClick={() => {
+          logout();
           navigate("/login");
         }}
         className={`mt-4 rounded-full border px-4 py-2 text-[14px] font-bold ${ui.line}`}

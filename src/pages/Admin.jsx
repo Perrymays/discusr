@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
+import { BusyLabel } from "../components/BusyLabel";
 import { InnerHeader } from "../components/Chrome";
 import { ui } from "../lib";
 import { useTitle } from "../useTitle";
@@ -95,8 +96,8 @@ export default function Admin() {
                     <span className="mt-1 block">{strike.offendingText}</span>
                   </p>
                 ))}
-                <button type="button" disabled={busy === user.id} onClick={() => save(user.id)} className={`mt-3 rounded-full px-4 py-1.5 text-[14px] font-bold ${ui.accentBg} disabled:opacity-40`}>
-                  Set {status}
+                <button type="button" disabled={busy === user.id} aria-busy={busy === user.id} onClick={() => save(user.id)} className={`mt-3 rounded-full px-4 py-1.5 text-[14px] font-bold ${ui.accentBg} disabled:opacity-40`}>
+                  <BusyLabel busy={busy === user.id} idle={`Set ${status}`} pending="Saving…" />
                 </button>
               </li>
             );

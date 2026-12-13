@@ -22,12 +22,14 @@ function on(value) {
 }
 
 async function loadGraph(viewerId) {
-  const userRows = await q("SELECT * FROM users");
-  const postRows = await q("SELECT * FROM posts WHERE removed = 0");
-  const reactionRows = await q("SELECT user_id, post_id, kind FROM reactions");
-  const boostRows = await q("SELECT user_id, post_id, created_at FROM boosts");
-  const followRows = await q("SELECT follower_id, followee_id FROM follows");
-  const strikeRows = await q("SELECT user_id, created_at, resolved_at FROM strikes");
+  const [userRows, postRows, reactionRows, boostRows, followRows, strikeRows] = await Promise.all([
+    q("SELECT * FROM users"),
+    q("SELECT * FROM posts WHERE removed = 0"),
+    q("SELECT user_id, post_id, kind FROM reactions"),
+    q("SELECT user_id, post_id, created_at FROM boosts"),
+    q("SELECT follower_id, followee_id FROM follows"),
+    q("SELECT user_id, created_at, resolved_at FROM strikes"),
+  ]);
 
   const counts = { like: new Map(), repost: new Map(), bookmark: new Map(), well_argued: new Map() };
   const mine = { like: new Set(), repost: new Set(), bookmark: new Set(), well_argued: new Set() };
@@ -218,20 +220,32 @@ async function loadNotifications(userId) {
 
 async function loadConversations(userId) {
   const memberships = await q("SELECT conversation_id, last_read_at FROM conversation_members WHERE user_id = ?", [userId]);
-  const conversations = [];
-  for (const membership of memberships) {
-    const others = await q(
-      "SELECT user_id FROM conversation_members WHERE conversation_id = ? AND user_id != ?",
-      [membership.conversation_id, userId],
-    );
-    const messages = await q(
-      "SELECT * FROM messages WHERE conversation_id = ? ORDER BY created_at ASC",
-      [membership.conversation_id],
-    );
+  if (!memberships.length) return [];
+  const ids = memberships.map((row) => row.conversation_id);
+  const marks = ids.map(() => "?").join(", ");
+  const [memberRows, messageRows] = await Promise.all([
+    q(
+      `SELECT conversation_id, user_id FROM conversation_members WHERE conversation_id IN (${marks}) AND user_id != ?`,
+      [...ids, userId],
+    ),
+    q(`SELECT * FROM messages WHERE conversation_id IN (${marks}) ORDER BY created_at ASC`, ids),
+  ]);
+  const othersByConversation = new Map();
+  for (const row of memberRows) {
+    if (!othersByConversation.has(row.conversation_id)) othersByConversation.set(row.conversation_id, row.user_id);
+  }
+  const messagesByConversation = new Map();
+  for (const message of messageRows) {
+    const list = messagesByConversation.get(message.conversation_id) || [];
+    list.push(message);
+    messagesByConversation.set(message.conversation_id, list);
+  }
+  const conversations = memberships.map((membership) => {
+    const messages = messagesByConversation.get(membership.conversation_id) || [];
     const lastRead = membership.last_read_at || "";
-    conversations.push({
+    return {
       id: membership.conversation_id,
-      participantId: others[0]?.user_id || null,
+      participantId: othersByConversation.get(membership.conversation_id) || null,
       unread: messages.filter((message) => message.sender_id !== userId && message.created_at > lastRead).length,
       updatedAt: messages.at(-1)?.created_at || "",
       messages: messages.map((message) => ({
@@ -240,8 +254,8 @@ async function loadConversations(userId) {
         text: message.body,
         time: relativeTime(message.created_at),
       })),
-    });
-  }
+    };
+  });
   conversations.sort((a, b) => (a.updatedAt < b.updatedAt ? 1 : -1));
   return conversations;
 }
@@ -319,9 +333,17 @@ export async function presentOnePost(id, viewerId) {
 }
 
 export async function presentPostById(id, viewerId) {
-  const graph = await loadGraph(viewerId);
-  const post = graph.postRows.find((row) => row.id === id && on(row.listed));
-  return post ? presentPost(post, viewerId, graph) : null;
+  return presentOnePost(id, viewerId);
+}
+
+export async function presentFollowState(viewer, targetId) {
+  const graph = await loadGraph(viewer?.id || null);
+  const target = graph.userRows.find((row) => row.id === targetId);
+  const self = graph.userRows.find((row) => row.id === viewer?.id);
+  return {
+    user: target ? presentUser(target, viewer, graph) : null,
+    self: self ? presentUser(self, viewer, graph) : null,
+  };
 }
 
 export async function presentUserById(id, viewer) {

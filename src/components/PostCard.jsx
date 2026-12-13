@@ -10,6 +10,7 @@ import { EditPost } from "./EditPost";
 import { RichText } from "./RichText";
 import { UserSeal, WellArguedIcon } from "./Seal";
 import { ShareMenu } from "./ShareMenu";
+import { BusyLabel } from "./BusyLabel";
 import { SourceQuote } from "./SourceQuote";
 
 export function PostCard({ post, boostBy = null }) {
@@ -330,9 +331,10 @@ function ConfirmDelete({ authorName, busy, onCancel, onConfirm }) {
             data-testid="confirm-delete-submit"
             disabled={busy}
             onClick={onConfirm}
-            className="rounded-full bg-[#e11d48] py-2.5 text-[15px] font-bold text-white disabled:opacity-60"
+            aria-busy={busy}
+            className="rounded-full bg-[#e11d48] py-2.5 text-[15px] font-bold text-white active:bg-[#be123c] disabled:opacity-60"
           >
-            Delete
+            <BusyLabel busy={busy} idle="Delete" pending="Deleting…" />
           </button>
           <button
             type="button"

@@ -19,9 +19,53 @@ body {
   text-rendering: optimizeLegibility;
 }
 
+html,
+body,
 button,
-a {
+a,
+label,
+summary,
+input,
+textarea,
+select,
+[role="button"],
+[role="tab"],
+[role="menuitem"],
+[role="switch"] {
+  touch-action: manipulation;
+}
+
+button,
+a,
+label,
+summary,
+[role="button"],
+[role="tab"],
+[role="menuitem"],
+[role="switch"] {
   -webkit-tap-highlight-color: transparent;
+}
+
+button:not(:disabled):active,
+a:active,
+label:active,
+summary:active,
+[role="button"]:active,
+[role="tab"]:active,
+[role="menuitem"]:active,
+[role="switch"]:active {
+  box-shadow: inset 0 0 0 999px rgba(15, 20, 25, 0.14);
+}
+
+html.dark button:not(:disabled):active,
+html.dark a:active,
+html.dark label:active,
+html.dark summary:active,
+html.dark [role="button"]:active,
+html.dark [role="tab"]:active,
+html.dark [role="menuitem"]:active,
+html.dark [role="switch"]:active {
+  box-shadow: inset 0 0 0 999px rgba(255, 255, 255, 0.16);
 }
 
 ::selection {

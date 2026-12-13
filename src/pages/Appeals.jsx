@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
+import { BusyLabel } from "../components/BusyLabel";
 import { InnerHeader } from "../components/Chrome";
 import { ui } from "../lib";
 import { useApp } from "../state";
@@ -79,8 +80,8 @@ export default function Appeals() {
             What should be reconsidered
             <textarea value={body} onChange={(event) => setBody(event.target.value)} rows={5} className={`resize-none rounded-xl border bg-transparent px-3 py-2.5 text-[15px] outline-none focus:border-[#0f6e6b] ${ui.line}`} />
           </label>
-          <button type="submit" disabled={busy || body.trim().length < 10} className={`rounded-full py-2.5 text-[15px] font-bold ${ui.accentBg} disabled:opacity-40`}>
-            Submit appeal
+          <button type="submit" disabled={busy || body.trim().length < 10} aria-busy={busy} className={`rounded-full py-2.5 text-[15px] font-bold ${ui.accentBg} disabled:opacity-40`}>
+            <BusyLabel busy={busy} idle="Submit appeal" pending="Submitting…" />
           </button>
         </form>
         {!!data?.appeals?.length && (
