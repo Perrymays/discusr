@@ -55,6 +55,8 @@ export function HomeComposer() {
   const { self, addPost, pushToast } = useApp();
   const draft = useDraft();
   const fieldRef = useRef(null);
+  const postingRef = useRef(false);
+  const [posting, setPosting] = useState(false);
   if (!self || (self.permissions && !self.permissions.canPost)) return null;
 
   const grow = (node) => {
@@ -64,7 +66,10 @@ export function HomeComposer() {
   };
 
   const submit = async () => {
-    if (!draft.canPost) return;
+    if (!draft.canPost || postingRef.current) return;
+    postingRef.current = true;
+    setPosting(true);
+    try {
     const result = await addPost({ text: draft.raw || draft.text, replyToId: null, source: null, image: null });
     if (result?.code === "strike" || result?.code === "threat") {
       const limit = result.limit || self.strikeLimit || 3;
@@ -81,6 +86,10 @@ export function HomeComposer() {
     draft.reset();
     if (fieldRef.current) fieldRef.current.style.height = "auto";
     pushToast("Posted");
+    } finally {
+      postingRef.current = false;
+      setPosting(false);
+    }
   };
 
   return (
@@ -105,11 +114,12 @@ export function HomeComposer() {
         <button
           type="button"
           data-testid="home-post"
-          disabled={!draft.canPost}
+          disabled={!draft.canPost || posting}
+          aria-busy={posting}
           onClick={submit}
           className={`mt-1 shrink-0 rounded-full px-4 py-1.5 text-[15px] font-bold ${ui.accentBg} disabled:cursor-not-allowed disabled:opacity-40`}
         >
-          Post
+          {posting ? "Posting…" : "Post"}
         </button>
       </div>
       {draft.flagged && (

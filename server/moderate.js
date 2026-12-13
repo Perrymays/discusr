@@ -48,9 +48,18 @@ const VISION_SYSTEM = [
 ].join(" ");
 
 let visionOverride;
+let textOverride;
 
 export function setVisionOverride(fn) {
   visionOverride = fn;
+}
+
+export function setTextModelOverride(fn) {
+  textOverride = fn;
+}
+
+export function moderationWillUseModel() {
+  return textOverride !== undefined || Boolean(process.env.MODERATION_API_KEY);
 }
 
 export function textModel() {
@@ -63,7 +72,7 @@ export function visionModelName() {
 
 export function moderationTimeoutMs() {
   const value = Number(process.env.MODERATION_TIMEOUT_MS);
-  return Number.isFinite(value) && value > 0 ? value : 15000;
+  return Number.isFinite(value) && value > 0 ? value : 8000;
 }
 
 export function reasoningEffortFor(model) {
@@ -160,7 +169,9 @@ export async function evaluateModeration(input, options = {}) {
   const threat = isThreat(body) || (!attributed && isThreat(quote));
 
   let llm = null;
-  const llmFn = options.llm === undefined ? (process.env.MODERATION_API_KEY ? defaultLlm : null) : options.llm;
+  const llmFn = options.llm === undefined
+    ? (textOverride !== undefined ? textOverride : (process.env.MODERATION_API_KEY ? defaultLlm : null))
+    : options.llm;
   if (llmFn) {
     try {
       llm = await llmFn({

@@ -6,13 +6,13 @@ import { notify } from "./enforce.js";
 import { HttpError, assertSameOrigin, asyncRoute, clientIp, rateLimit } from "./http.js";
 import { bannerFor, colorFor, initialsFor, newId, nowIso, sha256 } from "./ids.js";
 import { sendMail } from "./mail.js";
-import { evaluateAvatar, evaluateModeration, PENDING_PHOTO_MESSAGE, PHOTO_REJECTION } from "./moderate.js";
+import { evaluateAvatar, evaluateModeration, moderationWillUseModel, PENDING_PHOTO_MESSAGE, PHOTO_REJECTION } from "./moderate.js";
 import { FREE_WORD_LIMIT, POST_CHAR_LIMIT, countWords, hasProfanity } from "../src/moderation.js";
 import { FAITH_TAGS } from "../src/faith.js";
 import { isPlatformAdmin, isReservedIdentity, RESERVED_NAME_MESSAGE } from "./names.js";
 import { hashPassword, verifyPassword } from "./passwords.js";
 import { ACCOUNT_STATUSES, INVESTIGATION_OUTCOMES, mainBelief, needsCitation, permissionsFor, policy, resolvesStrikes, traditionFromWorldview } from "./policy.js";
-import { bootstrapFor, presentPostById, presentUserById, searchContent } from "./serialize.js";
+import { bootstrapFor, presentOnePost, presentPostById, presentUserById, searchContent } from "./serialize.js";
 import { consumeEmailToken, createSession, currentUser, destroySession, destroyUserSessions, issueEmailToken } from "./session.js";
 import { storageMode, storeImage } from "./storage.js";
 
@@ -376,8 +376,69 @@ api.patch("/me", asyncRoute(async (req, res) => {
   });
 }));
 
+const DUPLICATE_POST_WINDOW_MS = 30 * 1000;
+const postChains = new Map();
+
+// Runs post creation for one user one request at a time, so two taps that arrive together
+// can't both pass the duplicate check before either one is saved.
+function withUserPostLock(userId, fn) {
+  const previous = postChains.get(userId) || Promise.resolve();
+  const run = previous.then(fn, fn);
+  const tail = run.then(() => {}, () => {});
+  postChains.set(userId, tail);
+  tail.then(() => {
+    if (postChains.get(userId) === tail) postChains.delete(userId);
+  });
+  return run;
+}
+
 api.post("/posts", asyncRoute(async (req, res) => {
   const user = await requireUser(req);
+  await withUserPostLock(user.id, () => createPost(req, res, user));
+}));
+
+async function assertLocalModeration(user, input) {
+  const decision = await evaluateModeration(input, { llm: null });
+  await rejectIfBlocked(user, decision, input.source);
+}
+
+function queuePostReview(user, snapshot) {
+  if (!moderationWillUseModel()) return;
+  setImmediate(() => {
+    reviewPostInBackground(user, snapshot).catch((error) => {
+      console.error(`[moderation] background review failed: ${error.message}`);
+    });
+  });
+}
+
+async function reviewPostInBackground(user, snapshot) {
+  const decision = await evaluateModeration({
+    text: snapshot.text,
+    quote: snapshot.quote,
+    citation: snapshot.citation,
+    source: snapshot.source,
+  });
+  if (decision.allowed) return;
+  const current = await one("SELECT body, removed FROM posts WHERE id = ?", [snapshot.postId]);
+  if (!current || Number(current.removed) === 1 || current.body !== snapshot.text) return;
+  if (snapshot.previous) {
+    await q(
+      "UPDATE posts SET body = ?, word_count = ?, edited_at = ? WHERE id = ? AND removed = 0 AND body = ?",
+      [snapshot.previous.body, snapshot.previous.wordCount, snapshot.previous.editedAt, snapshot.postId, snapshot.text],
+    );
+    const reverted = await one("SELECT body FROM posts WHERE id = ?", [snapshot.postId]);
+    if (!reverted || reverted.body !== snapshot.previous.body) return;
+  } else {
+    await q("UPDATE posts SET removed = 1 WHERE id = ? AND removed = 0 AND body = ?", [snapshot.postId, snapshot.text]);
+    const hidden = await one("SELECT removed FROM posts WHERE id = ?", [snapshot.postId]);
+    if (!hidden || Number(hidden.removed) !== 1) return;
+    await q("DELETE FROM boosts WHERE post_id = ?", [snapshot.postId]);
+    await q("UPDATE users SET pinned_post_id = NULL WHERE pinned_post_id = ?", [snapshot.postId]);
+  }
+  await applyDecision(user, decision, snapshot.source);
+}
+
+async function createPost(req, res, user) {
   assertCan(user, "canPost");
   if (!rateLimit(`posts:minute:${user.id}`, policy.postsPerMinute, 60 * 1000)) {
     throw new HttpError(429, "You're posting too quickly. Wait a minute and try again.");
@@ -393,20 +454,41 @@ api.post("/posts", asyncRoute(async (req, res) => {
   assertPostLength(text);
   if (quote && !citation) throw new HttpError(400, "Add who said it, or where it is from.");
   if (quote.length > 2000 || citation.length > 200) throw new HttpError(400, "That quotation is too long.");
-  const decision = await evaluateModeration({ text, quote, citation, source: body.replyToId ? "reply" : "post" });
-  await rejectIfBlocked(user, decision, body.replyToId ? "reply" : "post");
+  const sourceKind = body.replyToId ? "reply" : "post";
+  await assertLocalModeration(user, { text, quote, citation, source: sourceKind });
   if (countWords(text) > FREE_WORD_LIMIT) {
     throw new HttpError(400, `Free posts stop at ${FREE_WORD_LIMIT} words.`);
   }
   let replyTo = null;
   let rootId = null;
+  let replyAuthorId = null;
   let topic = body.topicSlug ? String(body.topicSlug).slice(0, 80) : null;
   if (body.replyToId) {
     const parent = await one("SELECT * FROM posts WHERE id = ? AND removed = 0 AND listed = 1", [String(body.replyToId)]);
     if (!parent) throw new HttpError(404, "That post isn't here.");
     replyTo = parent.id;
     rootId = parent.root_id;
+    replyAuthorId = parent.author_id;
     topic = parent.topic_slug;
+  }
+  // A repeated tap while the first request is still being moderated must not publish the same post twice.
+  if (!body.image) {
+    const since = new Date(Date.now() - DUPLICATE_POST_WINDOW_MS).toISOString();
+    const recent = await q(
+      `SELECT id, reply_to_id, quote_text, quote_citation, image_url FROM posts
+       WHERE author_id = ? AND removed = 0 AND body = ? AND created_at >= ?
+       ORDER BY created_at DESC LIMIT 10`,
+      [user.id, text, since],
+    );
+    const duplicate = recent.find((row) =>
+      (row.reply_to_id || null) === (replyTo || null)
+      && (row.quote_text || "") === (quote || "")
+      && (row.quote_citation || "") === (citation || "")
+      && !row.image_url);
+    if (duplicate) {
+      res.status(200).json({ post: await presentOnePost(duplicate.id, user.id), duplicate: true });
+      return;
+    }
   }
   const id = newId();
   rootId = rootId || id;
@@ -420,9 +502,8 @@ api.post("/posts", asyncRoute(async (req, res) => {
     [id, user.id, text, replyTo, rootId, topic, quote || null, citation || null, imageUrl, countWords(text), created],
   );
   if (replyTo) {
-    const parent = await one("SELECT author_id FROM posts WHERE id = ?", [replyTo]);
     await notify({
-      userId: parent.author_id,
+      userId: replyAuthorId,
       type: "reply",
       actorId: user.id,
       postId: id,
@@ -431,8 +512,17 @@ api.post("/posts", asyncRoute(async (req, res) => {
       href: `/post/${rootId}`,
     });
   }
-  res.status(201).json({ post: await presentPostById(id, user.id) });
-}));
+  const post = await presentOnePost(id, user.id);
+  res.status(201).json({ post });
+  queuePostReview(user, {
+    postId: id,
+    text,
+    quote,
+    citation,
+    source: sourceKind,
+    previous: null,
+  });
+}
 
 api.post("/posts/:id/react", asyncRoute(async (req, res) => {
   const user = await requireUser(req);
@@ -478,26 +568,31 @@ api.patch("/posts/:id", asyncRoute(async (req, res) => {
   const text = cleanPostText(requireFields(req.body).text);
   assertPostLength(text);
   if (text === post.body) {
-    res.json({ post: await presentPostById(post.id, user.id) });
+    res.json({ post: await presentOnePost(post.id, user.id) });
     return;
   }
   const source = post.reply_to_id ? "reply" : "post";
-  const decision = await evaluateModeration({
-    text,
-    quote: post.quote_text || "",
-    citation: post.quote_citation || "",
-    source,
-  });
-  await rejectIfBlocked(user, decision, source);
+  const quote = post.quote_text || "";
+  const citation = post.quote_citation || "";
+  await assertLocalModeration(user, { text, quote, citation, source });
   if (countWords(text) > FREE_WORD_LIMIT) {
     throw new HttpError(400, `Free posts stop at ${FREE_WORD_LIMIT} words.`);
   }
+  const previous = { body: post.body, wordCount: post.word_count, editedAt: post.edited_at };
   const editedAt = nowIso();
   await q(
     "UPDATE posts SET body = ?, word_count = ?, edited_at = ? WHERE id = ?",
     [text, countWords(text), editedAt, post.id],
   );
-  res.json({ post: await presentPostById(post.id, user.id) });
+  res.json({ post: await presentOnePost(post.id, user.id) });
+  queuePostReview(user, {
+    postId: post.id,
+    text,
+    quote,
+    citation,
+    source,
+    previous,
+  });
 }));
 
 api.delete("/posts/:id", asyncRoute(async (req, res) => {
