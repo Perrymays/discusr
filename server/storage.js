@@ -1,7 +1,7 @@
-import fs from "node:fs/promises";
 import path from "node:path";
 import { config } from "./config.js";
-import { newId } from "./ids.js";
+import { one, q } from "./db.js";
+import { newId, nowIso } from "./ids.js";
 
 const MIME = {
   "image/png": "png",
@@ -9,9 +9,11 @@ const MIME = {
   "image/webp": "webp",
 };
 
+const KEY = /^(avatar|banner|post)\/[A-Za-z0-9_-]+\.(png|jpe?g|webp)$/;
+
 export function storageMode() {
   if (process.env.S3_BUCKET && process.env.S3_ACCESS_KEY && process.env.S3_SECRET_KEY) return "s3";
-  return "local";
+  return "database";
 }
 
 export function parseImageDataUrl(dataUrl) {
@@ -30,19 +32,48 @@ export function parseImageDataUrl(dataUrl) {
   return { mime: match[1].toLowerCase(), buf };
 }
 
+const MAX_EDGE = { avatar: 512, banner: 1600, post: 1600 };
+
+async function shrink(buf, mime, kind) {
+  const sharp = (await import("sharp")).default;
+  const max = MAX_EDGE[kind] || 1600;
+  const out = await sharp(buf, { failOn: "none" })
+    .rotate()
+    .resize({ width: max, height: max, fit: "inside", withoutEnlargement: true })
+    .jpeg({ quality: 82, mozjpeg: true })
+    .toBuffer();
+  if (!out.length || out.length > 5_000_000) {
+    const error = new Error("Images are limited to 5 MB.");
+    error.status = 400;
+    throw error;
+  }
+  return { mime: "image/jpeg", buf: out };
+}
+
 export async function storeImage({ dataUrl, kind }) {
   if (!["avatar", "banner", "post"].includes(kind)) {
     const error = new Error("Unknown image kind.");
     error.status = 400;
     throw error;
   }
-  const { mime, buf } = parseImageDataUrl(dataUrl);
+  const parsed = parseImageDataUrl(dataUrl);
+  const { mime, buf } = await shrink(parsed.buf, parsed.mime, kind);
   const key = `${kind}/${newId()}.${MIME[mime]}`;
   if (storageMode() === "s3") return putS3({ key, mime, buf });
-  const file = path.join(config.dataDir, "uploads", key);
-  await fs.mkdir(path.dirname(file), { recursive: true });
-  await fs.writeFile(file, buf);
+  await q(
+    "INSERT INTO images (key, content_type, data, created_at) VALUES (?, ?, ?, ?)",
+    [key, mime, buf, nowIso()],
+  );
   return { url: `/uploads/${key}`, key };
+}
+
+export async function readStoredImage(key) {
+  const clean = String(key || "").replace(/^\/+/, "");
+  if (!KEY.test(clean) || clean.includes("..")) return null;
+  const row = await one("SELECT content_type, data FROM images WHERE key = ?", [clean]);
+  if (!row) return null;
+  const data = Buffer.isBuffer(row.data) ? row.data : Buffer.from(row.data);
+  return { contentType: row.content_type, data };
 }
 
 export function uploadsDir() {

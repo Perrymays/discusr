@@ -1,4 +1,3 @@
-import fs from "node:fs";
 import path from "node:path";
 import express from "express";
 import { config } from "./config.js";
@@ -9,14 +8,13 @@ import { migrate } from "./schema.js";
 import { seedIfEmpty } from "./seed.js";
 import { prepareProduction } from "./production.js";
 import { postPageHtml } from "./share-page.js";
-import { uploadsDir } from "./storage.js";
+import { readStoredImage } from "./storage.js";
 
 export async function createApp({ vite = process.env.NODE_ENV !== "production" && process.env.NODE_ENV !== "test" } = {}) {
   await migrate();
   // Production never seeds demo users or demo content, and removes any that an earlier boot created.
   if (!config.isProd && process.env.DISCUSR_SKIP_SEED !== "1" && process.env.NODE_ENV !== "test") await seedIfEmpty();
   await prepareProduction();
-  fs.mkdirSync(uploadsDir(), { recursive: true });
 
   const app = express();
   app.disable("x-powered-by");
@@ -28,7 +26,21 @@ export async function createApp({ vite = process.env.NODE_ENV !== "production" &
     next();
   });
   app.use(express.json({ limit: "8mb" }));
-  app.use("/uploads", express.static(uploadsDir(), { fallthrough: false, index: false, maxAge: "1h" }));
+  app.get(/^\/uploads\/(.+)$/, async (req, res, next) => {
+    try {
+      const image = await readStoredImage(req.params[0]);
+      if (!image) {
+        res.status(404).end();
+        return;
+      }
+      res.setHeader("Content-Type", image.contentType);
+      res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+      res.setHeader("Content-Length", String(image.data.length));
+      res.end(image.data);
+    } catch (error) {
+      next(error);
+    }
+  });
   app.use("/api", api);
 
   let viteServer = null;

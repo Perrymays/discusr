@@ -71,6 +71,25 @@ export async function removeDemoAccounts() {
     }
 
     const doomedIds = [...doomed];
+    const imageKeys = [];
+    const uploadKey = (url) => {
+      const match = /^\/uploads\/((?:avatar|banner|post)\/[A-Za-z0-9_-]+\.(?:png|jpe?g|webp))$/.exec(String(url || ""));
+      return match ? match[1] : null;
+    };
+    for (const post of allPosts) {
+      if (!doomed.has(post.id)) continue;
+      const key = uploadKey(post.image_url);
+      if (key) imageKeys.push(key);
+    }
+    for (const row of demo) {
+      for (const url of [row.avatar_url, row.banner_url]) {
+        const key = uploadKey(url);
+        if (key) imageKeys.push(key);
+      }
+    }
+    if (imageKeys.length) {
+      await q("DELETE FROM images WHERE key IN (" + placeholders(imageKeys) + ")", imageKeys);
+    }
     if (doomedIds.length) {
       const inDoomed = placeholders(doomedIds);
       await q("DELETE FROM boosts WHERE post_id IN (" + inDoomed + ")", doomedIds);
