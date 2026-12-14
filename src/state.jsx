@@ -21,6 +21,7 @@ export function AppProvider({ children }) {
   const [conversations, setConversations] = useState(EMPTY.conversations);
   const [sealLimits, setSealLimits] = useState(EMPTY.sealLimits);
   const [strikeLimit, setStrikeLimit] = useState(EMPTY.strikeLimit);
+  const [billingEnabled, setBillingEnabled] = useState(false);
   const [theme, setThemeState] = useState(() => localStorage.getItem("discusr-theme") || "light");
   const [showFaithTag, setShowFaithTagState] = useState(() => localStorage.getItem("discusr-faith-tag") !== "0");
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -56,6 +57,7 @@ export function AppProvider({ children }) {
     setConversations(data.conversations || []);
     setSealLimits(data.sealLimits || EMPTY.sealLimits);
     setStrikeLimit(data.strikeLimit || 3);
+    setBillingEnabled(Boolean(data.billing?.enabled));
     if (data.self) setShowFaithTagState(Boolean(data.self.showFaithTag));
     return data;
   }, []);
@@ -166,6 +168,7 @@ export function AppProvider({ children }) {
     ready,
     sealLimits,
     strikeLimit,
+    billingEnabled,
     authed: Boolean(self),
     unreadNotes: notifications.filter((item) => !item.read).length,
     unreadMessages: conversations.reduce((sum, conversation) => sum + conversation.unread, 0),
@@ -540,7 +543,7 @@ export function AppProvider({ children }) {
     },
   }), [
     users, posts, boosts, notifications, conversations, theme, showFaithTag, drawerOpen, toasts,
-    self, ready, sealLimits, strikeLimit, pushToast, refresh, setShowFaithTag, guarded, replacePost, runToggle,
+    self, ready, sealLimits, strikeLimit, billingEnabled, pushToast, refresh, setShowFaithTag, guarded, replacePost, runToggle,
   ]);
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

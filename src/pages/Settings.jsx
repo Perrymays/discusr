@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { BusyLabel } from "../components/BusyLabel";
 import { InnerHeader } from "../components/Chrome";
+import { PlanCard } from "../components/PlanCard";
 import { SealProgress } from "../components/Seal";
 import { useTitle } from "../useTitle";
 import { cx, ui } from "../lib";
@@ -15,7 +16,9 @@ export default function Settings() {
     <div>
       <InnerHeader title="Settings" />
 
-      <section className="px-4 py-4">
+      <PlanCard />
+
+      <section className={`border-t px-4 py-4 ${ui.line}`}>
         <h2 className={`text-[13px] font-semibold uppercase tracking-wide ${ui.muted}`}>Appearance</h2>
         <div className={`mt-3 grid grid-cols-3 gap-2 rounded-2xl p-1 ${ui.soft}`}>
           {[
@@ -67,11 +70,6 @@ export default function Settings() {
         <SealProgress stats={self.sealStats} limits={sealLimits} />
         <Link to="/appeals" className={`mt-3 inline-block text-[14px] font-semibold hover:underline ${ui.accent}`}>Review strikes and appeals</Link>
         {self.isAdmin && <Link to="/admin" className={`mt-2 block text-[14px] font-semibold hover:underline ${ui.accent}`}>Suspension review</Link>}
-      </section>
-
-      <section className={`border-t px-4 py-4 ${ui.line}`}>
-        <h2 className="text-[16px] font-bold">Free tier</h2>
-        <p className={`mt-1 text-[14px] leading-6 ${ui.muted}`}>Posts on the free tier stop at about 300 words. A quoted, attributed source does not count toward that limit.</p>
       </section>
 
       <AccountSection self={self} changePassword={changePassword} pushToast={pushToast} logout={logout} />

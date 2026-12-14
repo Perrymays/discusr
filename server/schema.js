@@ -32,7 +32,13 @@ const STATEMENTS = [
     listed INTEGER NOT NULL DEFAULT 1,
     gold_seal INTEGER NOT NULL DEFAULT 0,
     age_confirmed_at TEXT,
-    pinned_post_id TEXT
+    pinned_post_id TEXT,
+    stripe_customer_id TEXT,
+    stripe_subscription_id TEXT,
+    stripe_status TEXT,
+    stripe_tier TEXT,
+    stripe_current_period_end TEXT,
+    stripe_event_created TEXT
   )`,
   `CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,
@@ -163,6 +169,11 @@ const STATEMENTS = [
   )`,
   `CREATE INDEX IF NOT EXISTS boosts_post ON boosts (post_id)`,
   `CREATE INDEX IF NOT EXISTS boosts_user ON boosts (user_id, created_at)`,
+  `CREATE TABLE IF NOT EXISTS stripe_events (
+    id TEXT PRIMARY KEY,
+    type TEXT NOT NULL,
+    received_at TEXT NOT NULL
+  )`,
 ];
 
 async function ensureColumn(table, column, definition) {
@@ -215,6 +226,17 @@ export async function migrate() {
   const images = await one("SELECT version FROM schema_migrations WHERE version = 4");
   if (!images) {
     await q("INSERT INTO schema_migrations (version, applied_at) VALUES (4, ?)", [new Date().toISOString()]);
+  }
+  await ensureColumn("users", "stripe_customer_id", "TEXT");
+  await ensureColumn("users", "stripe_subscription_id", "TEXT");
+  await ensureColumn("users", "stripe_status", "TEXT");
+  await ensureColumn("users", "stripe_tier", "TEXT");
+  await ensureColumn("users", "stripe_current_period_end", "TEXT");
+  await ensureColumn("users", "stripe_event_created", "TEXT");
+  await q("CREATE INDEX IF NOT EXISTS users_stripe_customer ON users (stripe_customer_id)");
+  const billing = await one("SELECT version FROM schema_migrations WHERE version = 5");
+  if (!billing) {
+    await q("INSERT INTO schema_migrations (version, applied_at) VALUES (5, ?)", [new Date().toISOString()]);
   }
   await normalizeFaithTags();
 }

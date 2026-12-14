@@ -1,5 +1,7 @@
 import { one, q } from "./db.js";
+import { stripeEnabled } from "./billing.js";
 import { policy, permissionsFor, sealLimits } from "./policy.js";
+import { presentPlan } from "../src/plans.js";
 
 function relativeTime(iso, now = Date.now()) {
   const delta = Math.max(0, now - new Date(iso).getTime());
@@ -172,6 +174,7 @@ export function presentUser(user, viewer, graph) {
     showFaithTag: on(user.show_faith_tag),
     isAdmin: on(user.is_admin),
     permissions: permissionsFor(user),
+    plan: presentPlan(user),
   };
 }
 
@@ -288,6 +291,7 @@ export async function bootstrapFor(viewer) {
     conversations: viewer ? await loadConversations(viewer.id) : [],
     sealLimits: sealLimits(),
     strikeLimit: policy.strikeLimit,
+    billing: { enabled: stripeEnabled() },
   };
 }
 
