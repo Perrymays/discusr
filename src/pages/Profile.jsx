@@ -94,6 +94,12 @@ export default function Profile() {
           {user.followsYou && <span className={`rounded px-1.5 py-0.5 text-[12px] font-medium ${ui.soft} ${ui.muted}`}>Follows you</span>}
         </div>
         <p className={`text-[15px] ${ui.muted}`}>@{user.handle}</p>
+        {user.isSelf && (
+          <p className="mt-2 text-[14px] leading-5">
+            <Link to="/settings" className="font-bold hover:underline">{user.plan?.name || "Free"}</Link>
+            <span className={ui.muted}> · {(user.plan?.characters || 140).toLocaleString("en-US")} characters</span>
+          </p>
+        )}
         {showTag && (
           <p className="mt-3">
             <span className="inline-flex rounded-full bg-[#e7f4f3] px-3 py-1 text-[13px] font-semibold text-[#0f6e6b] dark:bg-[#0f6e6b]/20 dark:text-[#9ee8e1]">

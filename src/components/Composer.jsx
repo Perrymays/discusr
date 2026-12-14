@@ -2,13 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ImagePlus, Quote, X } from "lucide-react";
 import { countChars, countWords, FREE_WORD_LIMIT, hasProfanity, maskProfanity, visibleText } from "../moderation";
+import { FREE_CHAR_LIMIT } from "../plans";
 import { cx, ui, userById } from "../lib";
 import { useApp } from "../state";
 import { Avatar } from "./Avatar";
 import { BusyLabel } from "./BusyLabel";
 import { WordMeter } from "./WordMeter";
 
-function useDraft() {
+function useDraft(limit) {
   const [text, setText] = useState("");
   const [raw, setRaw] = useState("");
   const [flagged, setFlagged] = useState(false);
@@ -45,8 +46,8 @@ function useDraft() {
     flagged,
     words,
     chars,
-    over: words > FREE_WORD_LIMIT,
-    canPost: visibleText(raw || text).trim().length > 0 && words <= FREE_WORD_LIMIT,
+    over: chars > limit || (limit === FREE_CHAR_LIMIT && words > FREE_WORD_LIMIT),
+    canPost: visibleText(raw || text).trim().length > 0 && chars <= limit && (limit !== FREE_CHAR_LIMIT || words <= FREE_WORD_LIMIT),
     reset() {
       setText("");
       setRaw("");
@@ -58,7 +59,8 @@ function useDraft() {
 export function Composer({ replyToId = null, variant = "page" }) {
   const navigate = useNavigate();
   const { self, posts, users, addPost, pushToast } = useApp();
-  const draft = useDraft();
+  const limit = self?.plan?.characters || FREE_CHAR_LIMIT;
+  const draft = useDraft(limit);
   const inputRef = useRef(null);
   const fileRef = useRef(null);
   const warnRef = useRef(null);
@@ -224,7 +226,9 @@ export function Composer({ replyToId = null, variant = "page" }) {
 
       {draft.over && (
         <p className="mx-4 mb-3 text-[13px] text-[#e11d48]" role="status">
-          Free posts stop at {FREE_WORD_LIMIT} words. This one is {draft.words - FREE_WORD_LIMIT} over.
+          {draft.chars > limit
+            ? `Posts stop at ${limit.toLocaleString("en-US")} characters.`
+            : `Free posts stop at ${FREE_WORD_LIMIT} words. This one is ${draft.words - FREE_WORD_LIMIT} over.`}
         </p>
       )}
 
@@ -251,7 +255,7 @@ export function Composer({ replyToId = null, variant = "page" }) {
             <textarea value={quoteText} onChange={(event) => setQuoteText(event.target.value)} placeholder="The words you are quoting" aria-label="Quoted words" rows={3} className={`resize-none rounded-xl border bg-transparent px-3 py-2 text-[14px] outline-none focus:border-[#0f6e6b] ${ui.line}`} />
           </div>
           <p className={`mt-2 text-[12px] leading-5 ${ui.muted}`}>
-            {quoteWords > 0 ? `${quoteWords} quoted ${quoteWords === 1 ? "word" : "words"} won't count toward the ${FREE_WORD_LIMIT}-word limit. ` : ""}
+            {quoteWords > 0 ? `${quoteWords} quoted ${quoteWords === 1 ? "word" : "words"} won't count toward your character limit. ` : ""}
             The quote has to be genuine and attributed. A made-up quote counts as a workaround.
           </p>
           {quoteIncomplete && <p className="mt-1 text-[12px] text-[#b45309]">Add who said it, or where it is from.</p>}
@@ -269,7 +273,7 @@ export function Composer({ replyToId = null, variant = "page" }) {
           </button>
         </div>
         <div className="flex items-center gap-3">
-          <WordMeter words={draft.words} chars={draft.chars} />
+          <WordMeter words={draft.words} chars={draft.chars} limit={limit} />
           {variant === "inline" && (
             <button type="button" disabled={!canPost || posting} aria-busy={posting} onClick={submit} className={`rounded-full px-4 py-1.5 text-[14px] font-bold ${ui.accentBg} disabled:cursor-not-allowed disabled:opacity-40`}>
               <BusyLabel busy={posting} idle="Reply" pending="Replying…" />

@@ -360,8 +360,9 @@ test("signup rejects an account that does not confirm age 16 and the rules", asy
   assert.equal(await one("SELECT id FROM users WHERE email = 'young2@example.com'"), null);
 });
 
-test("there is no payment path", async () => {
+test("nothing sells the seal through a billing route", async () => {
   const api = client();
-  const missing = await api.fetch("/api/billing");
-  assert.equal(missing.status, 404);
+  assert.equal((await api.fetch("/api/billing")).status, 404);
+  const checkout = await api.fetch("/api/stripe/checkout", { method: "POST", body: { plan: "premium" } });
+  assert.equal(checkout.status, 401);
 });

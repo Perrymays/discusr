@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { countChars, countWords, FREE_WORD_LIMIT, POST_CHAR_LIMIT, hasProfanity, maskProfanity } from "../moderation";
+import { countChars, countWords, FREE_WORD_LIMIT, hasProfanity, maskProfanity } from "../moderation";
+import { FREE_CHAR_LIMIT } from "../plans";
 import { ui } from "../lib";
 import { BusyLabel } from "./BusyLabel";
 import { useApp } from "../state";
@@ -40,6 +41,7 @@ function useEditDraft(initial) {
 
 export function EditPost({ post, onClose }) {
   const { editPost, pushToast, self } = useApp();
+  const limit = self?.plan?.characters || FREE_CHAR_LIMIT;
   const draft = useEditDraft(post.text);
   const inputRef = useRef(null);
   const warnRef = useRef(null);
@@ -48,8 +50,8 @@ export function EditPost({ post, onClose }) {
   const savingRef = useRef(false);
   onCloseRef.current = onClose;
   const submission = (draft.raw || draft.text).trim();
-  const overWords = draft.words > FREE_WORD_LIMIT;
-  const overChars = draft.chars > POST_CHAR_LIMIT;
+  const overWords = limit === FREE_CHAR_LIMIT && draft.words > FREE_WORD_LIMIT;
+  const overChars = draft.chars > limit;
   const canSave = submission.length > 0 && !overWords && !overChars && submission !== post.text.trim() && !saving;
 
   useEffect(() => {
@@ -149,7 +151,7 @@ export function EditPost({ post, onClose }) {
           )}
           {overChars && (
             <p className="mb-3 text-[13px] text-[#e11d48]" role="status">
-              Posts stop at {POST_CHAR_LIMIT.toLocaleString("en-US")} characters.
+              Posts stop at {limit.toLocaleString("en-US")} characters.
             </p>
           )}
           {(post.image || post.source) && (
@@ -157,7 +159,7 @@ export function EditPost({ post, onClose }) {
           )}
         </div>
         <div className={`flex shrink-0 items-center justify-end border-t px-4 py-2 ${ui.line}`}>
-          <WordMeter words={draft.words} chars={draft.chars} />
+          <WordMeter words={draft.words} chars={draft.chars} limit={limit} />
         </div>
       </div>
     </div>

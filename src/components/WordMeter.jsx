@@ -1,14 +1,20 @@
 import { FREE_WORD_LIMIT } from "../moderation";
+import { FREE_CHAR_LIMIT } from "../plans";
 import { ui } from "../lib";
 
-export function WordMeter({ words, chars }) {
-  const over = words > FREE_WORD_LIMIT;
-  const warn = !over && words >= FREE_WORD_LIMIT - 30;
+export function WordMeter({ words, chars, limit = FREE_CHAR_LIMIT }) {
+  const cap = limit > 0 ? limit : FREE_CHAR_LIMIT;
+  const overChars = chars > cap;
+  const overWords = cap === FREE_CHAR_LIMIT && words > FREE_WORD_LIMIT;
+  const over = overChars || overWords;
+  const warn = !over && chars >= Math.max(1, cap - 20);
   const color = over ? "#e11d48" : warn ? "#d97706" : "#0f6e6b";
   const radius = 9;
   const circumference = 2 * Math.PI * radius;
-  const progress = Math.min(words / FREE_WORD_LIMIT, 1);
-  const dash = circumference * (words === 0 ? 0 : progress);
+  const progress = Math.min(chars / cap, 1);
+  const dash = circumference * (chars === 0 ? 0 : progress);
+  const shownChars = chars.toLocaleString("en-US");
+  const shownCap = cap.toLocaleString("en-US");
   return (
     <div className="flex items-center gap-2" style={{ color }}>
       <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true">
@@ -26,12 +32,13 @@ export function WordMeter({ words, chars }) {
         />
       </svg>
       <span className={`text-right text-[12px] tabular-nums leading-4 ${over ? "" : ui.muted}`} style={over || warn ? { color } : undefined}>
-        <span className="block">{words}/{FREE_WORD_LIMIT} words</span>
-        <span className="block">{chars.toLocaleString("en-US")} characters</span>
+        <span className="block">{shownChars}/{shownCap}</span>
+        {overWords ? <span className="block">{words}/{FREE_WORD_LIMIT} words</span> : null}
       </span>
       <span className="sr-only">
-        {words} of {FREE_WORD_LIMIT} free-tier words. {chars} characters.
-        {over ? ` ${words - FREE_WORD_LIMIT} words over the limit.` : ""}
+        {shownChars} of {shownCap} characters.
+        {overChars ? ` ${chars - cap} characters over the limit.` : ""}
+        {overWords ? ` ${words - FREE_WORD_LIMIT} words over the free limit.` : ""}
       </span>
     </div>
   );

@@ -4,7 +4,7 @@ Discusr is a discussion and debate platform for theology. It is open to every fa
 
 Moderation is done by AI. There is no human moderator role in the product. An operations view exists only to inspect suspensions.
 
-The Discusr Seal is earned from real activity. It cannot be bought. A pricing page lists future post-length plans. There is no payment path.
+The Discusr Seal is earned from real activity. It cannot be bought, and neither can the gold checkmark. Paid plans are monthly Stripe subscriptions that raise the post character limit. Without `STRIPE_SECRET_KEY`, those plans stay "Coming soon".
 
 The live site is https://discusr.com, hosted on Render. Production never creates demo accounts.
 
@@ -60,7 +60,7 @@ npm start
 - In-composer profanity warning. Posting a curse word does not publish it and records a strike. Three active strikes suspend the account
 - Seal progress from account age, clean days, substantive posts, and Well argued marks from other traditions
 - Appeals are stored. Sending one does not by itself change a strike or a suspension
-- A pricing page at `/pricing` with four post-length plans. Paid plans say coming soon. Nothing is for sale, and the Seal is not part of any plan
+- A pricing page at `/pricing` with Free (140 characters), Plus ($2.99, 500), Pro ($9.99, 10,000), and Premium ($19.99, 20,000). When Stripe is configured, Subscribe starts Checkout and Manage subscription opens the customer portal. The Seal and the gold checkmark are not part of any plan
 - Sign-up requires confirmation that the person is at least 16 and agrees to the community rules
 - Suspension review at `/admin` for the admin account
 
@@ -93,6 +93,9 @@ Copy `.env.example` to `.env`. The app reads the process environment. You do not
 | `MODERATION_TIMEOUT_MS` | Moderation request timeout. Default `15000` |
 | `POSTS_PER_MINUTE`, `POSTS_PER_HOUR` | Posting speed limit per user, including replies. Defaults `10` and `100` |
 | `S3_BUCKET`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_REGION`, `S3_ENDPOINT`, `S3_PUBLIC_URL` | S3-compatible uploads. `S3_PUBLIC_URL` is required when a bucket is set |
+| `STRIPE_SECRET_KEY` | Stripe secret key. When it is unset, paid plans stay "Coming soon" and the app still boots. Prefer a restricted key |
+| `STRIPE_WEBHOOK_SECRET` | Signing secret for `POST /api/stripe/webhook`. The route reads the raw body and rejects a bad signature |
+| `STRIPE_PRICE_PLUS`, `STRIPE_PRICE_PRO`, `STRIPE_PRICE_PREMIUM` | Monthly price IDs. Defaults are Plus `price_1UmDk7E4Dm0D8kUY2TAwdVQe` ($2.99, 500 characters), Pro `price_1UmDkZE4Dm0D8kUYrRfEiFxR` ($9.99, 10,000), Premium `price_1UmDkeE4Dm0D8kUY7vRfhrlo` ($19.99, 20,000). Free stays 140. Only an `active` or `trialing` subscription uses the paid limit |
 
 Without a mail provider, verification and reset links are printed in the server log and appended to `data/outbox.jsonl`. Outside production, the API also returns `devVerifyUrl` or `devResetUrl` so you can open the link on your machine. Those fields are omitted when `NODE_ENV=production`.
 
@@ -130,7 +133,7 @@ With `NODE_ENV=production`, every startup deletes the seeded demo accounts (emai
 
 Fly.io: `fly launch` with the Dockerfile, then `fly postgres create` or an external database, then set the secrets with `fly secrets set`. Do not run those commands as part of bringing this repository up for review.
 
-Render: a Web Service from the Dockerfile, plus Render Postgres, with the same env vars. The health check path is `/api/health`.
+Render: a Web Service from the Dockerfile, plus Render Postgres, with the same env vars. The health check path is `/api/health`. For live subscriptions set `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, and `APP_URL=https://discusr.com`. The webhook endpoint is `https://discusr.com/api/stripe/webhook` for `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, and `invoice.payment_failed`. In production, Checkout and the portal send people back to `https://discusr.com`.
 
 Railway: a service from the Dockerfile and a Postgres plugin. Railway injects `DATABASE_URL`. Set `DATABASE_SSL=require` if the host requires TLS.
 

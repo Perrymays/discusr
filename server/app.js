@@ -1,5 +1,6 @@
 import path from "node:path";
 import express from "express";
+import { receiveStripeWebhook } from "./billing.js";
 import { config } from "./config.js";
 import { closeDb } from "./db.js";
 import { HttpError } from "./http.js";
@@ -25,6 +26,14 @@ export async function createApp({ vite = process.env.NODE_ENV !== "production" &
     res.setHeader("X-Frame-Options", "DENY");
     next();
   });
+  // Stripe signs the exact bytes. This has to run before the JSON parser.
+  app.post(
+    "/api/stripe/webhook",
+    express.raw({ type: "application/json", limit: "1mb" }),
+    (req, res, next) => {
+      receiveStripeWebhook(req, res).catch(next);
+    },
+  );
   app.use(express.json({ limit: "8mb" }));
   app.get(/^\/uploads\/(.+)$/, async (req, res, next) => {
     try {

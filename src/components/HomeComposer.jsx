@@ -1,11 +1,12 @@
 import { useRef, useState } from "react";
-import { countChars, countWords, FREE_WORD_LIMIT, POST_CHAR_LIMIT, hasProfanity, maskProfanity, visibleText } from "../moderation";
+import { countChars, countWords, FREE_WORD_LIMIT, hasProfanity, maskProfanity, visibleText } from "../moderation";
+import { FREE_CHAR_LIMIT } from "../plans";
 import { ui } from "../lib";
 import { useApp } from "../state";
 import { Avatar } from "./Avatar";
 import { BusyLabel } from "./BusyLabel";
 
-function useDraft() {
+function useDraft(limit) {
   const [text, setText] = useState("");
   const [raw, setRaw] = useState("");
   const [flagged, setFlagged] = useState(false);
@@ -42,8 +43,8 @@ function useDraft() {
     flagged,
     words,
     chars,
-    over: words > FREE_WORD_LIMIT || chars > POST_CHAR_LIMIT,
-    canPost: visibleText(raw || text).trim().length > 0 && words <= FREE_WORD_LIMIT && chars <= POST_CHAR_LIMIT,
+    over: chars > limit || (limit === FREE_CHAR_LIMIT && words > FREE_WORD_LIMIT),
+    canPost: visibleText(raw || text).trim().length > 0 && chars <= limit && (limit !== FREE_CHAR_LIMIT || words <= FREE_WORD_LIMIT),
     reset() {
       setText("");
       setRaw("");
@@ -54,7 +55,8 @@ function useDraft() {
 
 export function HomeComposer() {
   const { self, addPost, pushToast } = useApp();
-  const draft = useDraft();
+  const limit = self?.plan?.characters || FREE_CHAR_LIMIT;
+  const draft = useDraft(limit);
   const fieldRef = useRef(null);
   const postingRef = useRef(false);
   const [posting, setPosting] = useState(false);
@@ -128,11 +130,14 @@ export function HomeComposer() {
           Profanity isn't allowed and earns a strike. If you post this, it will not be published.
         </p>
       )}
+      <p className={`mt-1 pl-[52px] text-right text-[12px] tabular-nums ${draft.over ? "text-[#e11d48]" : ui.muted}`}>
+        {draft.chars.toLocaleString("en-US")}/{limit.toLocaleString("en-US")}
+      </p>
       {draft.over && (
-        <p className="mt-2 text-[13px] text-[#e11d48]" role="status">
-          {draft.words > FREE_WORD_LIMIT
-            ? `Free posts stop at ${FREE_WORD_LIMIT} words.`
-            : `Posts stop at ${POST_CHAR_LIMIT.toLocaleString("en-US")} characters.`}
+        <p className="mt-1 pl-[52px] text-[13px] text-[#e11d48]" role="status">
+          {draft.chars > limit
+            ? `Posts stop at ${limit.toLocaleString("en-US")} characters.`
+            : `Free posts stop at ${FREE_WORD_LIMIT} words.`}
         </p>
       )}
     </section>

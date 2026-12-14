@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { createCheckoutSession, createPortalSession, stripeEnabled } from "./billing.js";
 import { config, devExtras, isPostgres } from "./config.js";
 import { one, q, transaction } from "./db.js";
 import { applyDecision } from "./enforce.js";
@@ -7,7 +8,8 @@ import { HttpError, assertSameOrigin, asyncRoute, clientIp, rateLimit } from "./
 import { bannerFor, colorFor, initialsFor, newId, nowIso, sha256 } from "./ids.js";
 import { sendMail } from "./mail.js";
 import { captureAvatarReview, evaluateAvatar, evaluateModeration, moderationWillUseModel, PENDING_PHOTO_MESSAGE, PHOTO_REJECTION } from "./moderate.js";
-import { FREE_WORD_LIMIT, POST_CHAR_LIMIT, countWords, hasProfanity } from "../src/moderation.js";
+import { FREE_WORD_LIMIT, countChars, countWords, hasProfanity } from "../src/moderation.js";
+import { FREE_CHAR_LIMIT, characterLimit } from "../src/plans.js";
 import { FAITH_TAGS } from "../src/faith.js";
 import { isPlatformAdmin, isReservedIdentity, RESERVED_NAME_MESSAGE } from "./names.js";
 import { hashPassword, verifyPassword } from "./passwords.js";
@@ -74,10 +76,15 @@ function cleanPostText(value) {
   return String(value || "").replace(/\u0000/g, "").trim();
 }
 
-// Same cap a new post uses. Paid plans are not assigned, so this is every author's plan.
-function assertPostLength(text) {
+function assertPostLength(user, text) {
   if (!text) throw new HttpError(400, "Write something first.");
-  if (text.length > POST_CHAR_LIMIT) throw new HttpError(400, "That post is too long.");
+  const limit = characterLimit(user?.stripe_tier, user?.stripe_status);
+  if (countChars(text) > limit) {
+    throw new HttpError(400, `Posts stop at ${limit.toLocaleString("en-US")} characters.`);
+  }
+  if (limit === FREE_CHAR_LIMIT && countWords(text) > FREE_WORD_LIMIT) {
+    throw new HttpError(400, `Free posts stop at ${FREE_WORD_LIMIT} words.`);
+  }
 }
 
 function assertCan(user, key) {
@@ -144,6 +151,7 @@ api.get("/health", asyncRoute(async (req, res) => {
     database: isPostgres() ? "postgres" : "sqlite",
     storage: storageMode(),
     moderation: process.env.MODERATION_API_KEY ? "model" : "deterministic",
+    billing: stripeEnabled(),
   });
 }));
 
@@ -563,14 +571,11 @@ async function createPost(req, res, user) {
   const source = body.source && typeof body.source === "object" ? body.source : null;
   const quote = source ? String(source.text || "").trim() : "";
   const citation = source ? String(source.citation || "").trim() : "";
-  assertPostLength(text);
+  assertPostLength(user, text);
   if (quote && !citation) throw new HttpError(400, "Add who said it, or where it is from.");
   if (quote.length > 2000 || citation.length > 200) throw new HttpError(400, "That quotation is too long.");
   const sourceKind = body.replyToId ? "reply" : "post";
   await assertLocalModeration(user, { text, quote, citation, source: sourceKind });
-  if (countWords(text) > FREE_WORD_LIMIT) {
-    throw new HttpError(400, `Free posts stop at ${FREE_WORD_LIMIT} words.`);
-  }
   let replyTo = null;
   let rootId = null;
   let replyAuthorId = null;
@@ -678,7 +683,7 @@ api.patch("/posts/:id", asyncRoute(async (req, res) => {
   if (!post) throw new HttpError(404, "That post isn't here.");
   if (post.author_id !== user.id) throw new HttpError(403, "You can edit your own posts.");
   const text = cleanPostText(requireFields(req.body).text);
-  assertPostLength(text);
+  assertPostLength(user, text);
   if (text === post.body) {
     res.json({ post: await presentOnePost(post.id, user.id) });
     return;
@@ -687,9 +692,6 @@ api.patch("/posts/:id", asyncRoute(async (req, res) => {
   const quote = post.quote_text || "";
   const citation = post.quote_citation || "";
   await assertLocalModeration(user, { text, quote, citation, source });
-  if (countWords(text) > FREE_WORD_LIMIT) {
-    throw new HttpError(400, `Free posts stop at ${FREE_WORD_LIMIT} words.`);
-  }
   const previous = { body: post.body, wordCount: post.word_count, editedAt: post.edited_at };
   const editedAt = nowIso();
   await q(
@@ -995,6 +997,23 @@ function presentAppeal(row) {
     createdAt: row.created_at,
   };
 }
+
+api.post("/stripe/checkout", asyncRoute(async (req, res) => {
+  const user = await requireUser(req);
+  if (!rateLimit(`stripe:checkout:${user.id}`, 8, 60 * 60 * 1000)) {
+    throw new HttpError(429, "Too many attempts. Try again later.");
+  }
+  const plan = String(requireFields(req.body).plan || "");
+  res.json(await createCheckoutSession(user, plan));
+}));
+
+api.post("/stripe/portal", asyncRoute(async (req, res) => {
+  const user = await requireUser(req);
+  if (!rateLimit(`stripe:portal:${user.id}`, 12, 60 * 60 * 1000)) {
+    throw new HttpError(429, "Too many attempts. Try again later.");
+  }
+  res.json(await createPortalSession(user));
+}));
 
 api.use((req, res) => {
   res.status(404).json({ error: "Not found." });
