@@ -97,7 +97,11 @@ export default function Profile() {
         {user.isSelf && (
           <p className="mt-2 text-[14px] leading-5">
             <Link to="/settings" className="font-bold hover:underline">{user.plan?.name || "Free"}</Link>
-            <span className={ui.muted}> · {(user.plan?.characters || 140).toLocaleString("en-US")} characters</span>
+            <span className={ui.muted}>
+              {" · "}
+              {(user.plan?.characters || 140).toLocaleString("en-US")} characters
+              {user.plan?.complimentary ? " · complimentary, for life" : ""}
+            </span>
           </p>
         )}
         {showTag && (

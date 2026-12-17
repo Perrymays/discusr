@@ -85,7 +85,7 @@ export default function Pricing() {
         <p className={`mt-3 text-[15.5px] leading-7 ${ui.muted}`}>
           The plan sets the longest post you can publish. A short reply and a long essay are different kinds of argument.
         </p>
-        {plan?.subscriber && (
+        {plan?.subscriber && !plan?.complimentary && (
           <button
             type="button"
             data-testid="manage-subscription"
@@ -100,7 +100,8 @@ export default function Pricing() {
         <ul className="mt-5 grid gap-3">
           {POST_PLANS.map((item) => {
             const current = Boolean(self) && (plan?.billingId || "free") === item.id;
-            const paymentIssue = current && (plan?.status === "past_due" || plan?.status === "unpaid" || plan?.status === "incomplete");
+            const complimentary = Boolean(plan?.complimentary);
+            const paymentIssue = current && !complimentary && (plan?.status === "past_due" || plan?.status === "unpaid" || plan?.status === "incomplete");
             return (
               <li
                 key={item.id}
@@ -113,17 +114,31 @@ export default function Pricing() {
                     <p className={`mt-1 text-[14px] leading-5 ${ui.muted}`}>Posts up to {item.characters.toLocaleString("en-US")} characters.</p>
                   </div>
                   <p className="shrink-0 text-right">
-                    <span className="block font-display text-[28px] font-semibold leading-none tracking-[-0.03em]">{item.price}</span>
-                    {item.cadence ? <span className={`mt-1 block text-[12px] ${ui.muted}`}>{item.cadence}</span> : <span className={`mt-1 block text-[12px] ${ui.muted}`}>no charge</span>}
+                    {current && complimentary ? (
+                      <>
+                        <span className="block font-display text-[22px] font-semibold leading-none tracking-[-0.03em]">For life</span>
+                        <span className={`mt-1 block text-[12px] ${ui.muted}`}>complimentary</span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="block font-display text-[28px] font-semibold leading-none tracking-[-0.03em]">{item.price}</span>
+                        {item.cadence ? <span className={`mt-1 block text-[12px] ${ui.muted}`}>{item.cadence}</span> : <span className={`mt-1 block text-[12px] ${ui.muted}`}>no charge</span>}
+                      </>
+                    )}
                   </p>
                 </div>
-                {current && <p className="mt-3 text-[13px] font-bold text-[#0f6e6b]">Current plan</p>}
+                {current && !complimentary && <p className="mt-3 text-[13px] font-bold text-[#0f6e6b]">Current plan</p>}
+                {current && complimentary && (
+                  <p className="mt-3 text-[13px] font-bold text-[#0f6e6b]" data-testid="complimentary-plan">
+                    {item.name} is active for life. Complimentary.
+                  </p>
+                )}
                 {paymentIssue && (
                   <p className="mt-1 text-[13px] leading-5 text-[#9f1239] dark:text-[#fecdd3]">
                     Payment didn't go through. Posts use the free 140-character limit until it does.
                   </p>
                 )}
-                {item.paid && !billingEnabled && (
+                {item.paid && !billingEnabled && !complimentary && (
                   <button
                     type="button"
                     disabled
@@ -132,10 +147,10 @@ export default function Pricing() {
                     Coming soon
                   </button>
                 )}
-                {item.paid && billingEnabled && current && (plan?.status === "active" || plan?.status === "trialing") && (
+                {item.paid && billingEnabled && !complimentary && current && (plan?.status === "active" || plan?.status === "trialing") && (
                   <p className={`mt-3 text-[13px] leading-5 ${ui.muted}`}>This is the length your posts can use.</p>
                 )}
-                {item.paid && billingEnabled && (!current || paymentIssue) && (
+                {item.paid && billingEnabled && !complimentary && (!current || paymentIssue) && (
                   <button
                     type="button"
                     data-testid={plan?.subscriber ? `change-${item.id}` : `subscribe-${item.id}`}
@@ -159,7 +174,7 @@ export default function Pricing() {
           The Discusr Seal is earned, not bought, and isn't part of any plan. The gold checkmark isn't either.{" "}
           <Link to="/seal" className={`font-semibold hover:underline ${ui.accent}`}>How the Seal is earned</Link>
         </p>
-        {!billingEnabled && (
+        {!billingEnabled && !plan?.complimentary && (
           <p className={`mt-3 text-[13px] leading-6 ${ui.muted}`}>
             Paid plans are not open yet. Posting still uses the free limit of 140 characters.
           </p>

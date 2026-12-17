@@ -1,4 +1,5 @@
 import Stripe from "stripe";
+import { complimentaryPlan } from "../src/plans.js";
 import { config } from "./config.js";
 import { one, q, transaction } from "./db.js";
 import { HttpError } from "./http.js";
@@ -128,6 +129,9 @@ async function ensureCustomer(user) {
 
 export async function createPortalSession(user) {
   if (!stripeEnabled()) throw new HttpError(503, "Subscriptions aren't open yet.");
+  if (complimentaryPlan(user) && !user.stripe_customer_id) {
+    throw new HttpError(400, "Your plan is complimentary. There's no subscription to manage.");
+  }
   if (!user.stripe_customer_id) throw new HttpError(400, "You don't have a subscription to manage.");
   const stripe = getStripe();
   let session;
@@ -145,6 +149,9 @@ export async function createPortalSession(user) {
 
 export async function createCheckoutSession(user, planId) {
   if (!stripeEnabled()) throw new HttpError(503, "Subscriptions aren't open yet.");
+  if (complimentaryPlan(user)) {
+    throw new HttpError(400, "Your plan is complimentary. There's nothing to subscribe to.");
+  }
   const priceId = priceForPlan(String(planId || ""));
   if (!priceId) throw new HttpError(400, "Choose Plus, Pro, or Premium.");
   if (user.stripe_customer_id && OPEN_SUBSCRIPTION.has(String(user.stripe_status || ""))) {
@@ -261,6 +268,7 @@ async function findUser(change) {
 
 async function applyChange(change, event) {
   const user = await findUser(change);
+  // Stripe columns only. comp_plan, gold_seal, and is_admin are never written here.
   if (!user) {
     console.warn(`[stripe] ${event.type} ${event.id} matched no account`);
     return;
