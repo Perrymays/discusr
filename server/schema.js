@@ -38,7 +38,8 @@ const STATEMENTS = [
     stripe_status TEXT,
     stripe_tier TEXT,
     stripe_current_period_end TEXT,
-    stripe_event_created TEXT
+    stripe_event_created TEXT,
+    comp_plan TEXT
   )`,
   `CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY,
@@ -198,6 +199,20 @@ export async function normalizeFaithTags() {
   }
 }
 
+const LIFETIME_PLANS = [
+  { handle: "cheese4yooh", plan: "premium" },
+];
+
+async function grantLifetimePlans() {
+  for (const grant of LIFETIME_PLANS) {
+    await q(
+      `UPDATE users SET comp_plan = ?
+       WHERE lower(handle) = ? AND COALESCE(lower(comp_plan), '') != ?`,
+      [grant.plan, grant.handle, grant.plan],
+    );
+  }
+}
+
 export async function migrate() {
   for (const statement of STATEMENTS) await q(statement);
   await ensureColumn("users", "gold_seal", "INTEGER NOT NULL DEFAULT 0");
@@ -238,5 +253,11 @@ export async function migrate() {
   if (!billing) {
     await q("INSERT INTO schema_migrations (version, applied_at) VALUES (5, ?)", [new Date().toISOString()]);
   }
+  await ensureColumn("users", "comp_plan", "TEXT");
+  const compPlans = await one("SELECT version FROM schema_migrations WHERE version = 6");
+  if (!compPlans) {
+    await q("INSERT INTO schema_migrations (version, applied_at) VALUES (6, ?)", [new Date().toISOString()]);
+  }
+  await grantLifetimePlans();
   await normalizeFaithTags();
 }

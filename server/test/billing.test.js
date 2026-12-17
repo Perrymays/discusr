@@ -31,7 +31,8 @@ delete process.env.ADMIN_PASSWORD;
 
 const { createApp } = await import("../app.js");
 const { setStripeClientForTests, billingReturnBase, tierForPrice, WEBHOOK_EVENTS } = await import("../billing.js");
-const { one } = await import("../db.js");
+const { one, q } = await import("../db.js");
+const { migrate } = await import("../schema.js");
 
 const stripe = new Stripe("sk_test_discusr_fixture");
 const calls = [];
@@ -425,4 +426,213 @@ test("pricing and settings keep the press-and-spinner buttons and the seal off t
   assert.match(plan, /pending="Opening…"/);
   assert.match(plan, /aria-busy=\{busy\}/);
   assert.match(profile, /user\.plan\?\.name/);
+  assert.match(profile, /complimentary, for life/);
+  assert.match(pricing, /is active for life/);
+  assert.match(pricing, /!plan\?\.complimentary/);
+  assert.match(plan, /is active for life/);
+  assert.match(plan, /This plan is complimentary/);
+  assert.match(plan, /plan\.subscriber && !plan\.complimentary/);
+});
+
+test("a complimentary premium plan keeps 20,000 characters when Stripe events downgrade", async () => {
+  const api = client();
+  const stamp = `${Date.now().toString(36)}${Math.random().toString(16).slice(2, 6)}`;
+  const created = await api.fetch("/api/auth/signup", {
+    method: "POST",
+    body: {
+      name: "Pat Comp",
+      handle: `comp${stamp}`.replace(/[^a-z0-9]/g, "").slice(0, 20),
+      email: `comp${stamp}@example.com`,
+      password: "correct-horse",
+      worldview: "Buddhism",
+      ageConfirmed: true,
+    },
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.json));
+  const user = created.json.user;
+  await q(
+    "UPDATE users SET comp_plan = 'premium', stripe_customer_id = NULL, stripe_subscription_id = NULL, stripe_status = NULL, stripe_tier = NULL, stripe_current_period_end = NULL, gold_seal = 0, is_admin = 0 WHERE id = ?",
+    [user.id],
+  );
+
+  const home = await api.fetch("/api/bootstrap");
+  assert.equal(home.json.self.plan.id, "premium");
+  assert.equal(home.json.self.plan.name, "Premium");
+  assert.equal(home.json.self.plan.characters, 20_000);
+  assert.equal(home.json.self.plan.complimentary, true);
+  assert.equal(home.json.self.plan.lifetime, true);
+  assert.equal(home.json.self.plan.subscriber, false);
+  assert.equal(home.json.self.plan.currentPeriodEnd, null);
+  assert.equal(home.json.self.seal, false);
+  assert.equal(home.json.self.sealGold, false);
+
+  const checkouts = calls.filter((call) => call.type === "checkout").length;
+  const customers = calls.filter((call) => call.type === "customer").length;
+  const checkout = await api.fetch("/api/stripe/checkout", { method: "POST", body: { plan: "plus" } });
+  assert.equal(checkout.status, 400);
+  assert.match(checkout.json.error, /complimentary/i);
+  const portal = await api.fetch("/api/stripe/portal", { method: "POST", body: {} });
+  assert.equal(portal.status, 400);
+  assert.match(portal.json.error, /complimentary/i);
+  assert.equal(calls.filter((call) => call.type === "checkout").length, checkouts);
+  assert.equal(calls.filter((call) => call.type === "customer").length, customers);
+  assert.equal((await one("SELECT stripe_customer_id AS id FROM users WHERE id = ?", [user.id])).id, null);
+
+  assert.equal((await api.fetch("/api/posts", { method: "POST", body: { text: "p".repeat(20_000) } })).status, 201);
+  assert.equal((await api.fetch("/api/posts", { method: "POST", body: { text: "p".repeat(20_001) } })).status, 400);
+
+  subscriptions.set("sub_life", subscription({ id: "sub_life", userId: user.id, price: PLUS, status: "active" }));
+  const events = [
+    {
+      id: "evt_life_checkout",
+      object: "event",
+      type: "checkout.session.completed",
+      created: 1_710_000_100,
+      data: {
+        object: {
+          id: "cs_life",
+          object: "checkout.session",
+          mode: "subscription",
+          client_reference_id: user.id,
+          customer: "cus_life",
+          subscription: "sub_life",
+          metadata: { user_id: user.id, gold_seal: "1", comp_plan: "" },
+        },
+      },
+    },
+    {
+      id: "evt_life_created",
+      object: "event",
+      type: "customer.subscription.created",
+      created: 1_710_000_200,
+      data: { object: { ...subscription({ id: "sub_life", userId: user.id, price: PLUS, status: "active" }), customer: "cus_life" } },
+    },
+    {
+      id: "evt_life_updated",
+      object: "event",
+      type: "customer.subscription.updated",
+      created: 1_710_000_300,
+      data: { object: { ...subscription({ id: "sub_life", userId: user.id, price: PLUS, status: "active" }), customer: "cus_life", metadata: { user_id: user.id, grant_seal: "1", gold_seal: "1", comp_plan: "free" } } },
+    },
+    {
+      id: "evt_life_deleted",
+      object: "event",
+      type: "customer.subscription.deleted",
+      created: 1_710_000_400,
+      data: { object: { ...subscription({ id: "sub_life", userId: user.id, price: PLUS, status: "canceled" }), customer: "cus_life" } },
+    },
+    {
+      id: "evt_life_failed",
+      object: "event",
+      type: "invoice.payment_failed",
+      created: 1_710_000_500,
+      data: { object: { id: "in_life", object: "invoice", customer: "cus_life", subscription: "sub_life", metadata: { user_id: user.id, gold_seal: "1" } } },
+    },
+  ];
+  for (const event of events) {
+    const response = await postWebhook(event);
+    assert.equal(response.status, 200, `${event.type} ${JSON.stringify(response.json)}`);
+    const next = await api.fetch("/api/bootstrap");
+    assert.equal(next.json.self.plan.id, "premium", event.type);
+    assert.equal(next.json.self.plan.characters, 20_000, event.type);
+    assert.equal(next.json.self.plan.complimentary, true, event.type);
+    assert.equal(next.json.self.plan.subscriber, false, event.type);
+    assert.equal(next.json.self.seal, false, event.type);
+    assert.equal(next.json.self.sealGold, false, event.type);
+    const row = await one("SELECT comp_plan, gold_seal, is_admin FROM users WHERE id = ?", [user.id]);
+    assert.equal(row.comp_plan, "premium", event.type);
+    assert.equal(Number(row.gold_seal), 0, event.type);
+    assert.equal(Number(row.is_admin), 0, event.type);
+  }
+  const stripeRow = await one("SELECT stripe_status, stripe_tier, comp_plan FROM users WHERE id = ?", [user.id]);
+  assert.equal(stripeRow.stripe_status, "past_due");
+  assert.equal(stripeRow.stripe_tier, "plus");
+  assert.equal(stripeRow.comp_plan, "premium");
+  assert.equal((await api.fetch("/api/posts", { method: "POST", body: { text: "q".repeat(20_000) } })).status, 201);
+  assert.equal((await api.fetch("/api/posts", { method: "POST", body: { text: "q".repeat(20_001) } })).status, 400);
+
+  const patched = await api.fetch("/api/me", {
+    method: "PATCH",
+    body: { comp_plan: null, compPlan: "free", goldSeal: true, seal: true, sealGold: true, plan: "free" },
+  });
+  assert.equal(patched.status, 200, JSON.stringify(patched.json));
+  assert.equal(patched.json.user.plan.id, "premium");
+  assert.equal(patched.json.user.plan.characters, 20_000);
+  assert.equal(patched.json.user.sealGold, false);
+  assert.equal(patched.json.user.seal, false);
+  assert.equal((await one("SELECT comp_plan FROM users WHERE id = ?", [user.id])).comp_plan, "premium");
+});
+
+test("startup migration grants @cheese4yooh lifetime premium without the seal", async () => {
+  const version = await one("SELECT version FROM schema_migrations WHERE version = 6");
+  assert.equal(Number(version.version), 6);
+
+  const api = client();
+  const created = await api.fetch("/api/auth/signup", {
+    method: "POST",
+    body: {
+      name: "Cheese",
+      handle: "cheese4yooh",
+      email: "cheese4yooh@example.com",
+      password: "correct-horse",
+      worldview: "Hinduism",
+      ageConfirmed: true,
+    },
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.json));
+  const bystander = client();
+  const other = await bystander.fetch("/api/auth/signup", {
+    method: "POST",
+    body: {
+      name: "Gold Bystander",
+      handle: "goldbystander",
+      email: "goldbystander@example.com",
+      password: "correct-horse",
+      worldview: "Judaism",
+      ageConfirmed: true,
+    },
+  });
+  assert.equal(other.status, 201, JSON.stringify(other.json));
+  await q("UPDATE users SET handle = 'Cheese4YoOh', comp_plan = NULL, gold_seal = 0, is_admin = 0 WHERE id = ?", [created.json.user.id]);
+  await q("UPDATE users SET gold_seal = 1, is_admin = 1, comp_plan = NULL WHERE id = ?", [other.json.user.id]);
+
+  await migrate();
+  await migrate();
+
+  const cheese = await one("SELECT handle, comp_plan, gold_seal, is_admin, status FROM users WHERE id = ?", [created.json.user.id]);
+  assert.equal(cheese.handle, "Cheese4YoOh");
+  assert.equal(cheese.comp_plan, "premium");
+  assert.equal(Number(cheese.gold_seal), 0);
+  assert.equal(Number(cheese.is_admin), 0);
+  assert.equal(cheese.status, "active");
+  const kept = await one("SELECT comp_plan, gold_seal, is_admin, handle FROM users WHERE id = ?", [other.json.user.id]);
+  assert.equal(kept.comp_plan, null);
+  assert.equal(Number(kept.gold_seal), 1);
+  assert.equal(Number(kept.is_admin), 1);
+  assert.equal(kept.handle, "goldbystander");
+
+  await q("UPDATE users SET comp_plan = NULL WHERE id = ?", [created.json.user.id]);
+  await migrate();
+  const again = await one("SELECT comp_plan, gold_seal, is_admin FROM users WHERE id = ?", [created.json.user.id]);
+  assert.equal(again.comp_plan, "premium");
+  assert.equal(Number(again.gold_seal), 0);
+  assert.equal(Number(again.is_admin), 0);
+  assert.equal(Number((await one("SELECT gold_seal AS n FROM users WHERE id = ?", [other.json.user.id])).n), 1);
+
+  const home = await api.fetch("/api/bootstrap");
+  assert.equal(home.json.self.plan.id, "premium");
+  assert.equal(home.json.self.plan.name, "Premium");
+  assert.equal(home.json.self.plan.characters, 20_000);
+  assert.equal(home.json.self.plan.complimentary, true);
+  assert.equal(home.json.self.plan.lifetime, true);
+  assert.equal(home.json.self.plan.subscriber, false);
+  assert.equal(home.json.self.seal, false);
+  assert.equal(home.json.self.sealGold, false);
+  assert.equal((await api.fetch("/api/posts", { method: "POST", body: { text: "c".repeat(20_000) } })).status, 201);
+  assert.equal((await api.fetch("/api/posts", { method: "POST", body: { text: "c".repeat(20_001) } })).status, 400);
+  const portal = await api.fetch("/api/stripe/portal", { method: "POST", body: {} });
+  assert.equal(portal.status, 400);
+  const checkout = await api.fetch("/api/stripe/checkout", { method: "POST", body: { plan: "premium" } });
+  assert.equal(checkout.status, 400);
+  assert.match(checkout.json.error, /complimentary/i);
 });

@@ -78,7 +78,7 @@ function cleanPostText(value) {
 
 function assertPostLength(user, text) {
   if (!text) throw new HttpError(400, "Write something first.");
-  const limit = characterLimit(user?.stripe_tier, user?.stripe_status);
+  const limit = characterLimit(user?.stripe_tier, user?.stripe_status, user?.comp_plan);
   if (countChars(text) > limit) {
     throw new HttpError(400, `Posts stop at ${limit.toLocaleString("en-US")} characters.`);
   }

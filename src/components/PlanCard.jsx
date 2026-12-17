@@ -15,6 +15,9 @@ function formatWhen(iso) {
 
 function planDetail(plan) {
   const characters = (plan?.characters || FREE_CHAR_LIMIT).toLocaleString("en-US");
+  if (plan?.complimentary) {
+    return `${plan.name} is active for life. Posts can be ${characters} characters. This plan is complimentary.`;
+  }
   if (plan?.status === "past_due" || plan?.status === "unpaid" || plan?.status === "incomplete") {
     return `Payment didn't go through. Posts stay at ${characters} characters until it does.`;
   }
@@ -54,7 +57,7 @@ export function PlanCard() {
       <div className={`mt-3 rounded-2xl border px-4 py-4 ${ui.line}`}>
         <p className="text-[18px] font-extrabold leading-6" data-testid="current-plan">{plan.name}</p>
         <p className={`mt-1 text-[14px] leading-6 ${ui.muted}`}>{planDetail(plan)}</p>
-        {plan.subscriber && (
+        {plan.subscriber && !plan.complimentary && (
           <button
             type="button"
             data-testid="settings-manage-subscription"
