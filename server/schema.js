@@ -203,6 +203,13 @@ const LIFETIME_PLANS = [
   { handle: "cheese4yooh", plan: "premium" },
 ];
 
+// Discusr Admin. Email plus is_admin, never the Seal or gold_seal.
+// comp_plan is read before Stripe fields, and webhooks do not write it.
+const ADMIN_LIFETIME = {
+  email: "michael.perry@theboaco.com",
+  plan: "premium",
+};
+
 async function grantLifetimePlans() {
   for (const grant of LIFETIME_PLANS) {
     await q(
@@ -211,6 +218,11 @@ async function grantLifetimePlans() {
       [grant.plan, grant.handle, grant.plan],
     );
   }
+  await q(
+    `UPDATE users SET comp_plan = ?
+     WHERE lower(email) = ? AND is_admin = 1 AND COALESCE(lower(comp_plan), '') != ?`,
+    [ADMIN_LIFETIME.plan, ADMIN_LIFETIME.email, ADMIN_LIFETIME.plan],
+  );
 }
 
 export async function migrate() {
