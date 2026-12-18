@@ -9,6 +9,76 @@ import { Avatar } from "./Avatar";
 import { BusyLabel } from "./BusyLabel";
 import { WordMeter } from "./WordMeter";
 
+const PHONE_COMPOSER = "(max-width: 767px)";
+
+// The on-screen keyboard shrinks the visual viewport without shrinking 100dvh.
+// Track that visible height so the sheet, and the counter at its bottom, stay above the keys.
+function usePhoneComposerFrame(active) {
+  const [frame, setFrame] = useState(null);
+
+  useEffect(() => {
+    if (!active) return undefined;
+    const media = window.matchMedia(PHONE_COMPOSER);
+    const viewport = window.visualViewport;
+    const html = document.documentElement;
+    const body = document.body;
+    const previous = {
+      htmlOverflow: html.style.overflow,
+      bodyPosition: body.style.position,
+      bodyWidth: body.style.width,
+      bodyTop: body.style.top,
+      bodyLeft: body.style.left,
+      bodyRight: body.style.right,
+    };
+
+    const restoreLock = () => {
+      html.style.overflow = previous.htmlOverflow;
+      body.style.position = previous.bodyPosition;
+      body.style.width = previous.bodyWidth;
+      body.style.top = previous.bodyTop;
+      body.style.left = previous.bodyLeft;
+      body.style.right = previous.bodyRight;
+    };
+
+    const update = () => {
+      if (!media.matches) {
+        restoreLock();
+        setFrame(null);
+        return;
+      }
+      html.style.overflow = "hidden";
+      body.style.position = "fixed";
+      body.style.width = "100%";
+      body.style.top = "0";
+      body.style.left = "0";
+      body.style.right = "0";
+      if (window.scrollY !== 0) window.scrollTo(0, 0);
+      const height = Math.round(viewport?.height || window.innerHeight);
+      const top = Math.round(viewport?.offsetTop || 0);
+      const keyboard = Math.max(0, Math.round(window.innerHeight - height - top));
+      setFrame((current) => {
+        if (current && current.top === top && current.height === height && current.keyboard === keyboard) return current;
+        return { top, height, keyboard };
+      });
+    };
+
+    update();
+    media.addEventListener("change", update);
+    viewport?.addEventListener("resize", update);
+    viewport?.addEventListener("scroll", update);
+    window.addEventListener("resize", update);
+    return () => {
+      media.removeEventListener("change", update);
+      viewport?.removeEventListener("resize", update);
+      viewport?.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+      restoreLock();
+    };
+  }, [active]);
+
+  return frame;
+}
+
 function useDraft(limit) {
   const [text, setText] = useState("");
   const [raw, setRaw] = useState("");
@@ -78,8 +148,11 @@ export function Composer({ replyToId = null, variant = "page" }) {
   const quoteIncomplete = quoteText.trim().length > 0 && quoteSource.trim().length === 0;
   const canPost = draft.canPost && !quoteIncomplete;
 
+  const composerOpen = variant === "page" && Boolean(self) && self.permissions?.canPost !== false;
+  const phoneFrame = usePhoneComposerFrame(composerOpen);
+
   useEffect(() => {
-    if (variant === "page" && self?.permissions?.canPost !== false) inputRef.current?.focus();
+    if (variant === "page" && self?.permissions?.canPost !== false) inputRef.current?.focus({ preventScroll: true });
   }, [variant, self]);
 
   useEffect(() => {
@@ -167,10 +240,21 @@ export function Composer({ replyToId = null, variant = "page" }) {
     }
   };
 
+  const sheetStyle = phoneFrame
+    ? { top: `${phoneFrame.top}px`, height: `${phoneFrame.height}px` }
+    : undefined;
+
   return (
-    <section className={cx(variant === "page" && "flex min-h-[100dvh] flex-col md:min-h-0")}>
+    <section
+      data-testid={variant === "page" ? "composer-sheet" : undefined}
+      style={sheetStyle}
+      className={cx(
+        variant === "page" && "md:flex md:min-h-0 md:flex-col",
+        variant === "page" && "max-md:fixed max-md:inset-x-0 max-md:top-0 max-md:z-30 max-md:flex max-md:h-[100dvh] max-md:flex-col max-md:overflow-hidden max-md:bg-white dark:max-md:bg-black",
+      )}
+    >
       {variant === "page" && (
-        <header className={`sticky top-0 z-20 flex h-[53px] items-center justify-between border-b px-2 backdrop-blur-md ${ui.line} bg-white/90 dark:bg-black/85`}>
+        <header className={`sticky top-0 z-20 flex h-[53px] shrink-0 items-center justify-between border-b px-2 backdrop-blur-md ${ui.line} bg-white/90 dark:bg-black/85`}>
           <button type="button" onClick={close} className={`rounded-full px-3 py-2 text-[15px] ${ui.hover}`}>Cancel</button>
           <button
             type="button"
@@ -185,7 +269,11 @@ export function Composer({ replyToId = null, variant = "page" }) {
         </header>
       )}
 
-      <div className={cx("px-4", variant === "inline" ? "py-3" : "pt-3")}>
+      <div className={cx(
+        "px-4",
+        variant === "inline" ? "py-3" : "pt-3",
+        variant === "page" && "max-md:flex max-md:min-h-0 max-md:flex-1 max-md:flex-col max-md:overflow-y-auto max-md:pb-1",
+      )}>
         {parentAuthor && (
           <p className={`mb-3 text-[14px] ${ui.muted}`}>
             Replying to <Link to={`/profile/${parentAuthor.handle}`} className={`font-medium hover:underline ${ui.accent}`}>@{parentAuthor.handle}</Link>
@@ -194,9 +282,9 @@ export function Composer({ replyToId = null, variant = "page" }) {
         {parent && variant === "page" && (
           <p className={`mb-4 line-clamp-3 border-l-2 pl-3 text-[14px] leading-5 ${ui.line} ${ui.muted}`}>{parent.text}</p>
         )}
-        <div className="flex gap-3">
-          <Avatar user={self} size={40} />
-          <label className="min-w-0 flex-1">
+        <div className={cx("flex gap-3", variant === "page" && "max-md:min-h-32 max-md:flex-1")}>
+          <Avatar user={self} size={40} className={variant === "page" ? "max-md:self-start" : undefined} />
+          <label className={cx("min-w-0 flex-1", variant === "page" && "max-md:grid max-md:h-full max-md:min-h-0 max-md:grid-rows-[minmax(0,1fr)]")}>
             <span className="sr-only">{parent ? "Your reply" : "Your post"}</span>
             <textarea
               ref={inputRef}
@@ -205,64 +293,74 @@ export function Composer({ replyToId = null, variant = "page" }) {
               onChange={(event) => draft.onText(event.target.value)}
               placeholder={parent ? "Post your reply" : "What do you want to argue carefully?"}
               rows={variant === "page" ? 6 : 3}
-              className="w-full resize-none bg-transparent text-[17px] leading-6 outline-none placeholder:text-[#536471]"
+              className={cx(
+                "w-full resize-none bg-transparent text-[17px] leading-6 outline-none placeholder:text-[#536471]",
+                variant === "page" && "max-md:h-full max-md:min-h-0 max-md:overflow-y-auto",
+              )}
             />
           </label>
         </div>
-      </div>
 
-      {draft.flagged && (
-        <div
-          ref={warnRef}
-          data-testid="profanity-warning"
-          role="status"
-          aria-live="polite"
-          className="mx-4 mb-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-[14px] leading-5 text-amber-950 dark:border-amber-900/70 dark:bg-amber-950/40 dark:text-amber-100"
-        >
-          <p className="font-medium">Profanity isn't allowed on Discusr and earns a strike.</p>
-          <p className="mt-0.5 text-[13px] opacity-80">Flagged by AI moderation. Disguised spellings count. Beliefs are not moderated. If you post this, it will not be published and the strike will be recorded.</p>
-        </div>
-      )}
+        {draft.flagged && (
+          <div
+            ref={warnRef}
+            data-testid="profanity-warning"
+            role="status"
+            aria-live="polite"
+            className="mb-3 mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2.5 text-[14px] leading-5 text-amber-950 dark:border-amber-900/70 dark:bg-amber-950/40 dark:text-amber-100"
+          >
+            <p className="font-medium">Profanity isn't allowed on Discusr and earns a strike.</p>
+            <p className="mt-0.5 text-[13px] opacity-80">Flagged by AI moderation. Disguised spellings count. Beliefs are not moderated. If you post this, it will not be published and the strike will be recorded.</p>
+          </div>
+        )}
 
-      {draft.over && (
-        <p className="mx-4 mb-3 text-[13px] text-[#e11d48]" role="status">
-          {draft.chars > limit
-            ? `Posts stop at ${limit.toLocaleString("en-US")} characters.`
-            : `Free posts stop at ${FREE_WORD_LIMIT} words. This one is ${draft.words - FREE_WORD_LIMIT} over.`}
-        </p>
-      )}
+        {draft.over && (
+          <p className="mb-3 mt-3 text-[13px] text-[#e11d48]" role="status">
+            {draft.chars > limit
+              ? `Posts stop at ${limit.toLocaleString("en-US")} characters.`
+              : `Free posts stop at ${FREE_WORD_LIMIT} words. This one is ${draft.words - FREE_WORD_LIMIT} over.`}
+          </p>
+        )}
 
-      {image && (
-        <div className="relative mx-4 mb-3">
-          <img src={image} alt="Attached to this post" className={`max-h-72 w-full rounded-2xl border object-cover ${ui.line}`} />
-          <button type="button" aria-label="Remove image" onClick={() => setImage(null)} className="absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-full bg-black/70 text-white">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-      )}
-
-      {quoting && (
-        <div className={`mx-4 mb-3 rounded-2xl border p-3 ${ui.line}`}>
-          <div className="mb-2 flex items-center justify-between">
-            <p className="text-[14px] font-bold">Quote a source</p>
-            <button type="button" aria-label="Close source quote" onClick={() => setQuoting(false)} className={`grid h-8 w-8 place-items-center rounded-full ${ui.hover}`}>
+        {image && (
+          <div className="relative mb-3 mt-3">
+            <img src={image} alt="Attached to this post" className={`max-h-72 w-full rounded-2xl border object-cover ${ui.line}`} />
+            <button type="button" aria-label="Remove image" onClick={() => setImage(null)} className="absolute right-2 top-2 grid h-8 w-8 place-items-center rounded-full bg-black/70 text-white">
               <X className="h-4 w-4" />
             </button>
           </div>
-          <div className="grid gap-2">
-            <input value={quoteSource} onChange={(event) => setQuoteSource(event.target.value)} placeholder="Who said it, or the passage" aria-label="Quote source" className={`rounded-xl border bg-transparent px-3 py-2 text-[14px] outline-none focus:border-[#0f6e6b] ${ui.line}`} />
-            <input value={quoteEdition} onChange={(event) => setQuoteEdition(event.target.value)} placeholder="Translation or edition, if it has one" aria-label="Quote edition" className={`rounded-xl border bg-transparent px-3 py-2 text-[14px] outline-none focus:border-[#0f6e6b] ${ui.line}`} />
-            <textarea value={quoteText} onChange={(event) => setQuoteText(event.target.value)} placeholder="The words you are quoting" aria-label="Quoted words" rows={3} className={`resize-none rounded-xl border bg-transparent px-3 py-2 text-[14px] outline-none focus:border-[#0f6e6b] ${ui.line}`} />
-          </div>
-          <p className={`mt-2 text-[12px] leading-5 ${ui.muted}`}>
-            {quoteWords > 0 ? `${quoteWords} quoted ${quoteWords === 1 ? "word" : "words"} won't count toward your character limit. ` : ""}
-            The quote has to be genuine and attributed. A made-up quote counts as a workaround.
-          </p>
-          {quoteIncomplete && <p className="mt-1 text-[12px] text-[#b45309]">Add who said it, or where it is from.</p>}
-        </div>
-      )}
+        )}
 
-      <div className={cx("mt-auto flex items-center justify-between gap-3 border-t px-2 py-2", ui.line, variant === "page" && "sticky bottom-0 bg-white/95 dark:bg-black/95")}>
+        {quoting && (
+          <div className={`mb-3 mt-3 rounded-2xl border p-3 ${ui.line}`}>
+            <div className="mb-2 flex items-center justify-between">
+              <p className="text-[14px] font-bold">Quote a source</p>
+              <button type="button" aria-label="Close source quote" onClick={() => setQuoting(false)} className={`grid h-8 w-8 place-items-center rounded-full ${ui.hover}`}>
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="grid gap-2">
+              <input value={quoteSource} onChange={(event) => setQuoteSource(event.target.value)} placeholder="Who said it, or the passage" aria-label="Quote source" className={`rounded-xl border bg-transparent px-3 py-2 text-[14px] outline-none focus:border-[#0f6e6b] ${ui.line}`} />
+              <input value={quoteEdition} onChange={(event) => setQuoteEdition(event.target.value)} placeholder="Translation or edition, if it has one" aria-label="Quote edition" className={`rounded-xl border bg-transparent px-3 py-2 text-[14px] outline-none focus:border-[#0f6e6b] ${ui.line}`} />
+              <textarea value={quoteText} onChange={(event) => setQuoteText(event.target.value)} placeholder="The words you are quoting" aria-label="Quoted words" rows={3} className={`resize-none rounded-xl border bg-transparent px-3 py-2 text-[14px] outline-none focus:border-[#0f6e6b] ${ui.line}`} />
+            </div>
+            <p className={`mt-2 text-[12px] leading-5 ${ui.muted}`}>
+              {quoteWords > 0 ? `${quoteWords} quoted ${quoteWords === 1 ? "word" : "words"} won't count toward your character limit. ` : ""}
+              The quote has to be genuine and attributed. A made-up quote counts as a workaround.
+            </p>
+            {quoteIncomplete && <p className="mt-1 text-[12px] text-[#b45309]">Add who said it, or where it is from.</p>}
+          </div>
+        )}
+      </div>
+
+      <div
+        className={cx(
+          "mt-auto flex shrink-0 items-center justify-between gap-3 border-t px-2 py-2",
+          ui.line,
+          variant === "page" && "sticky bottom-0 bg-white/95 dark:bg-black/95 max-md:pb-[max(0.5rem,env(safe-area-inset-bottom))]",
+        )}
+        style={phoneFrame && phoneFrame.keyboard > 80 ? { paddingBottom: "0.5rem" } : undefined}
+      >
         <div className="flex items-center">
           <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/webp" className="hidden" onChange={onFile} />
           <button type="button" aria-label="Add an image" onClick={() => fileRef.current?.click()} className={`grid h-10 w-10 place-items-center rounded-full text-[#0f6e6b] hover:bg-[#e7f4f3] dark:text-[#8ee0d8] dark:hover:bg-white/5 ${image ? "bg-[#e7f4f3] dark:bg-white/10" : ""}`}>
