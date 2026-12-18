@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import test, { after, before } from "node:test";
 import Stripe from "stripe";
+import { characterLimit } from "../../src/plans.js";
 
 const dir = mkdtempSync(path.join(tmpdir(), "discusr-billing-"));
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -635,4 +636,195 @@ test("startup migration grants @cheese4yooh lifetime premium without the seal", 
   const checkout = await api.fetch("/api/stripe/checkout", { method: "POST", body: { plan: "premium" } });
   assert.equal(checkout.status, 400);
   assert.match(checkout.json.error, /complimentary/i);
+});
+
+test("Discusr Admin keeps a 20,000 character limit and other members keep theirs", async () => {
+  assert.equal(characterLimit(null, null, null), 140);
+  assert.equal(characterLimit("plus", "active", null), 500);
+  assert.equal(characterLimit("pro", "active", null), 10_000);
+  assert.equal(characterLimit("premium", "active", null), 20_000);
+  assert.equal(characterLimit("premium", "canceled", null), 140);
+  assert.equal(characterLimit("plus", "past_due", null), 140);
+  assert.equal(characterLimit("plus", "active", "premium"), 20_000);
+
+  const adminApi = client();
+  const created = await signup(adminApi, "Michael Perry");
+  const memberApi = client();
+  const member = await signup(memberApi, "Ordinary Member");
+  const flaggedId = "flagged-admin-limit";
+  await q(
+    `INSERT INTO users (
+      id, email, handle, name, password_hash, color, initials, banner, created_at, status, is_admin, gold_seal, comp_plan
+    ) VALUES (?, 'flagged-admin@example.com', 'flaggedadmin', 'Flagged Member', 'x', '#000', 'FM', 'x', ?, 'active', 1, 0, NULL)`,
+    [flaggedId, new Date().toISOString()],
+  );
+
+  await q(
+    "UPDATE users SET email = ?, handle = 'discusr', name = 'Discusr Admin', is_admin = 1, gold_seal = 1, comp_plan = NULL, stripe_customer_id = NULL, stripe_subscription_id = NULL, stripe_status = NULL, stripe_tier = NULL, stripe_current_period_end = NULL WHERE id = ?",
+    ["Michael.Perry@theboaco.com", created.id],
+  );
+  await migrate();
+
+  const adminRow = await one("SELECT email, handle, name, comp_plan, gold_seal, is_admin FROM users WHERE id = ?", [created.id]);
+  assert.equal(adminRow.email, "Michael.Perry@theboaco.com");
+  assert.equal(adminRow.handle, "discusr");
+  assert.equal(adminRow.name, "Discusr Admin");
+  assert.equal(adminRow.comp_plan, "premium");
+  assert.equal(Number(adminRow.gold_seal), 1);
+  assert.equal(Number(adminRow.is_admin), 1);
+
+  const home = await adminApi.fetch("/api/bootstrap");
+  assert.equal(home.json.self.plan.id, "premium");
+  assert.equal(home.json.self.plan.characters, 20_000);
+  assert.equal(home.json.self.plan.complimentary, true);
+  assert.equal(home.json.self.plan.lifetime, true);
+  assert.equal(home.json.self.sealGold, true);
+  assert.equal(home.json.self.seal, false);
+  assert.equal(home.json.self.isAdmin, true);
+  assert.equal((await adminApi.fetch("/api/posts", { method: "POST", body: { text: "a".repeat(20_000) } })).status, 201);
+  assert.equal((await adminApi.fetch("/api/posts", { method: "POST", body: { text: "a".repeat(20_001) } })).status, 400);
+
+  const freeHome = await memberApi.fetch("/api/bootstrap");
+  assert.equal(freeHome.json.self.plan.id, "free");
+  assert.equal(freeHome.json.self.plan.characters, 140);
+  assert.equal(freeHome.json.self.plan.complimentary, false);
+  assert.equal(freeHome.json.self.sealGold, false);
+  assert.equal(freeHome.json.self.seal, false);
+  assert.equal((await memberApi.fetch("/api/posts", { method: "POST", body: { text: "m".repeat(140) } })).status, 201);
+  assert.equal((await memberApi.fetch("/api/posts", { method: "POST", body: { text: "m".repeat(141) } })).status, 400);
+
+  const flagged = await one("SELECT comp_plan, gold_seal, is_admin, stripe_tier, stripe_status FROM users WHERE id = ?", [flaggedId]);
+  assert.equal(flagged.comp_plan, null);
+  assert.equal(Number(flagged.gold_seal), 0);
+  assert.equal(Number(flagged.is_admin), 1);
+  assert.equal(characterLimit(flagged.stripe_tier, flagged.stripe_status, flagged.comp_plan), 140);
+
+  subscriptions.set("sub_admin", subscription({ id: "sub_admin", userId: created.id, price: PLUS, status: "active" }));
+  const events = [
+    {
+      id: "evt_admin_checkout",
+      object: "event",
+      type: "checkout.session.completed",
+      created: 1_720_000_100,
+      data: {
+        object: {
+          id: "cs_admin",
+          object: "checkout.session",
+          mode: "subscription",
+          client_reference_id: created.id,
+          customer: "cus_admin",
+          subscription: "sub_admin",
+          metadata: { user_id: created.id, gold_seal: "0", comp_plan: "free" },
+        },
+      },
+    },
+    {
+      id: "evt_admin_created",
+      object: "event",
+      type: "customer.subscription.created",
+      created: 1_720_000_200,
+      data: { object: { ...subscription({ id: "sub_admin", userId: created.id, price: PLUS, status: "active" }), customer: "cus_admin", metadata: { user_id: created.id, grant_seal: "1", gold_seal: "0", comp_plan: "" } } },
+    },
+    {
+      id: "evt_admin_updated",
+      object: "event",
+      type: "customer.subscription.updated",
+      created: 1_720_000_300,
+      data: { object: { ...subscription({ id: "sub_admin", userId: created.id, price: PRO, status: "active" }), customer: "cus_admin" } },
+    },
+    {
+      id: "evt_admin_deleted",
+      object: "event",
+      type: "customer.subscription.deleted",
+      created: 1_720_000_400,
+      data: { object: { ...subscription({ id: "sub_admin", userId: created.id, price: PLUS, status: "canceled" }), customer: "cus_admin" } },
+    },
+    {
+      id: "evt_admin_failed",
+      object: "event",
+      type: "invoice.payment_failed",
+      created: 1_720_000_500,
+      data: { object: { id: "in_admin", object: "invoice", customer: "cus_admin", subscription: "sub_admin", metadata: { user_id: created.id, gold_seal: "0" } } },
+    },
+  ];
+  for (const event of events) {
+    const response = await postWebhook(event);
+    assert.equal(response.status, 200, `${event.type} ${JSON.stringify(response.json)}`);
+    const next = await adminApi.fetch("/api/bootstrap");
+    assert.equal(next.json.self.plan.id, "premium", event.type);
+    assert.equal(next.json.self.plan.characters, 20_000, event.type);
+    assert.equal(next.json.self.plan.complimentary, true, event.type);
+    assert.equal(next.json.self.sealGold, true, event.type);
+    assert.equal(next.json.self.seal, false, event.type);
+    const row = await one("SELECT comp_plan, gold_seal, is_admin FROM users WHERE id = ?", [created.id]);
+    assert.equal(row.comp_plan, "premium", event.type);
+    assert.equal(Number(row.gold_seal), 1, event.type);
+    assert.equal(Number(row.is_admin), 1, event.type);
+  }
+  assert.equal((await adminApi.fetch("/api/posts", { method: "POST", body: { text: "b".repeat(20_000) } })).status, 201);
+  assert.equal((await adminApi.fetch("/api/posts", { method: "POST", body: { text: "b".repeat(20_001) } })).status, 400);
+  assert.equal((await one("SELECT comp_plan FROM users WHERE id = ?", [member.id])).comp_plan, null);
+  assert.equal(Number((await one("SELECT gold_seal AS n FROM users WHERE id = ?", [member.id])).n), 0);
+
+  const plusEvent = await postWebhook({
+    id: "evt_member_plus",
+    object: "event",
+    type: "customer.subscription.updated",
+    created: 1_720_000_600,
+    data: { object: { ...subscription({ id: "sub_member", userId: member.id, price: PLUS, status: "active" }), customer: "cus_member" } },
+  });
+  assert.equal(plusEvent.status, 200, JSON.stringify(plusEvent.json));
+  const plusHome = await memberApi.fetch("/api/bootstrap");
+  assert.equal(plusHome.json.self.plan.id, "plus");
+  assert.equal(plusHome.json.self.plan.characters, 500);
+  assert.equal(plusHome.json.self.plan.complimentary, false);
+  assert.equal(plusHome.json.self.sealGold, false);
+  assert.equal((await memberApi.fetch("/api/posts", { method: "POST", body: { text: "p".repeat(500) } })).status, 201);
+  assert.equal((await memberApi.fetch("/api/posts", { method: "POST", body: { text: "p".repeat(501) } })).status, 400);
+
+  const proEvent = await postWebhook({
+    id: "evt_member_pro",
+    object: "event",
+    type: "customer.subscription.updated",
+    created: 1_720_000_700,
+    data: { object: { ...subscription({ id: "sub_member", userId: member.id, price: PRO, status: "active" }), customer: "cus_member" } },
+  });
+  assert.equal(proEvent.status, 200, JSON.stringify(proEvent.json));
+  assert.equal((await memberApi.fetch("/api/bootstrap")).json.self.plan.characters, 10_000);
+  assert.equal((await memberApi.fetch("/api/posts", { method: "POST", body: { text: "r".repeat(10_000) } })).status, 201);
+  assert.equal((await memberApi.fetch("/api/posts", { method: "POST", body: { text: "r".repeat(10_001) } })).status, 400);
+
+  const premiumEvent = await postWebhook({
+    id: "evt_member_premium",
+    object: "event",
+    type: "customer.subscription.updated",
+    created: 1_720_000_800,
+    data: { object: { ...subscription({ id: "sub_member", userId: member.id, price: PREMIUM, status: "trialing" }), customer: "cus_member" } },
+  });
+  assert.equal(premiumEvent.status, 200, JSON.stringify(premiumEvent.json));
+  assert.equal((await memberApi.fetch("/api/bootstrap")).json.self.plan.characters, 20_000);
+  assert.equal((await memberApi.fetch("/api/posts", { method: "POST", body: { text: "s".repeat(20_000) } })).status, 201);
+  assert.equal((await memberApi.fetch("/api/posts", { method: "POST", body: { text: "s".repeat(20_001) } })).status, 400);
+
+  const ended = await postWebhook({
+    id: "evt_member_ended",
+    object: "event",
+    type: "customer.subscription.deleted",
+    created: 1_720_000_900,
+    data: { object: { ...subscription({ id: "sub_member", userId: member.id, price: PREMIUM, status: "canceled" }), customer: "cus_member" } },
+  });
+  assert.equal(ended.status, 200, JSON.stringify(ended.json));
+  const afterEnd = await memberApi.fetch("/api/bootstrap");
+  assert.equal(afterEnd.json.self.plan.characters, 140);
+  assert.equal(afterEnd.json.self.sealGold, false);
+  assert.equal((await memberApi.fetch("/api/posts", { method: "POST", body: { text: "t".repeat(141) } })).status, 400);
+
+  const still = await adminApi.fetch("/api/bootstrap");
+  assert.equal(still.json.self.plan.characters, 20_000);
+  assert.equal(still.json.self.sealGold, true);
+  assert.equal(still.json.self.seal, false);
+  assert.equal(Number((await one("SELECT gold_seal AS n FROM users WHERE id = ?", [created.id])).n), 1);
+  assert.equal(Number((await one("SELECT gold_seal AS n FROM users WHERE id = ?", [member.id])).n), 0);
+  assert.equal(Number((await one("SELECT gold_seal AS n FROM users WHERE id = ?", [flaggedId])).n), 0);
+  assert.equal((await one("SELECT comp_plan FROM users WHERE id = ?", [flaggedId])).comp_plan, null);
 });

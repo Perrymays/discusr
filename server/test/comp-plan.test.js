@@ -37,8 +37,15 @@ test("complimentary premium is the plan even with no Stripe customer", () => {
   assert.equal(plan.subscriber, false);
   assert.equal(plan.currentPeriodEnd, null);
   assert.equal(characterLimit(null, null, "premium"), 20_000);
+  assert.equal(characterLimit(null, null, null), 140);
+  assert.equal(characterLimit("plus", "active", null), 500);
+  assert.equal(characterLimit("pro", "active", null), 10_000);
+  assert.equal(characterLimit("premium", "active", null), 20_000);
+  assert.equal(characterLimit("premium", "canceled", null), 140);
+  assert.equal(characterLimit("pro", "past_due", null), 140);
   assert.equal(characterLimit("plus", "canceled", "premium"), 20_000);
   assert.equal(characterLimit("plus", "past_due", "premium"), 20_000);
+  assert.equal(characterLimit("plus", "active", "premium"), 20_000);
   assert.equal(characterLimit("plus", "active", "seal"), 500);
   assert.equal(characterLimit("plus", "active", "gold_seal"), 500);
   const stripeOnly = presentPlan({
@@ -93,6 +100,14 @@ legacy.prepare(
   `INSERT INTO users (id, email, handle, name, password_hash, color, initials, banner, created_at, status, is_admin, gold_seal)
    VALUES (?, ?, ?, ?, 'x', '#000', 'OP', 'x', '2020-01-01T00:00:00.000Z', 'active', ?, ?)`,
 ).run("other-1", "other@example.com", "otherperson", "Other Person", 0, 0);
+legacy.prepare(
+  `INSERT INTO users (id, email, handle, name, password_hash, color, initials, banner, created_at, status, is_admin, gold_seal)
+   VALUES (?, ?, ?, ?, 'x', '#000', 'MP', 'x', '2020-01-01T00:00:00.000Z', 'active', ?, ?)`,
+).run("owner-1", "Michael.Perry@theboaco.com", "siteowner", "Site Owner", 1, 1);
+legacy.prepare(
+  `INSERT INTO users (id, email, handle, name, password_hash, color, initials, banner, created_at, status, is_admin, gold_seal)
+   VALUES (?, ?, ?, ?, 'x', '#000', 'NA', 'x', '2020-01-01T00:00:00.000Z', 'active', ?, ?)`,
+).run("notadmin-1", "michael.perry@theboaco.com.invalid", "nottheadmin", "Michael Perry", 0, 0);
 legacy.close();
 
 const { migrate } = await import("../schema.js");
@@ -114,6 +129,14 @@ test("startup migration grants @cheese4yooh lifetime premium and leaves the seal
   assert.equal(admin.comp_plan, null);
   assert.equal(Number(admin.gold_seal), 1);
   assert.equal(Number(admin.is_admin), 1);
+  const owner = await one("SELECT email, handle, name, comp_plan, gold_seal, is_admin FROM users WHERE id = 'owner-1'");
+  assert.equal(owner.email, "Michael.Perry@theboaco.com");
+  assert.equal(owner.handle, "siteowner");
+  assert.equal(owner.name, "Site Owner");
+  assert.equal(owner.comp_plan, "premium");
+  assert.equal(Number(owner.gold_seal), 1);
+  assert.equal(Number(owner.is_admin), 1);
+  assert.equal((await one("SELECT comp_plan FROM users WHERE id = 'notadmin-1'")).comp_plan, null);
   const other = await one("SELECT comp_plan, gold_seal, is_admin FROM users WHERE id = 'other-1'");
   assert.equal(other.comp_plan, null);
   assert.equal(Number(other.gold_seal), 0);
@@ -129,10 +152,52 @@ test("startup migration grants @cheese4yooh lifetime premium and leaves the seal
   assert.equal(grantedAgain.handle, "Cheese4YoOh");
   assert.equal(Number((await one("SELECT gold_seal AS n FROM users WHERE id = 'admin-1'")).n), 1);
   assert.equal((await one("SELECT comp_plan FROM users WHERE id = 'other-1'")).comp_plan, null);
+  assert.equal((await one("SELECT comp_plan FROM users WHERE id = 'notadmin-1'")).comp_plan, null);
+  const ownerAgain = await one("SELECT comp_plan, gold_seal, is_admin, handle, name FROM users WHERE id = 'owner-1'");
+  assert.equal(ownerAgain.comp_plan, "premium");
+  assert.equal(Number(ownerAgain.gold_seal), 1);
+  assert.equal(Number(ownerAgain.is_admin), 1);
+  assert.equal(ownerAgain.handle, "siteowner");
+  assert.equal(ownerAgain.name, "Site Owner");
+
+  await q("UPDATE users SET comp_plan = NULL WHERE id = 'owner-1'");
+  await migrate();
+  const ownerRestored = await one("SELECT comp_plan, gold_seal, is_admin FROM users WHERE id = 'owner-1'");
+  assert.equal(ownerRestored.comp_plan, "premium");
+  assert.equal(Number(ownerRestored.gold_seal), 1);
+  assert.equal(Number(ownerRestored.is_admin), 1);
+
+  await q("UPDATE users SET is_admin = 0, comp_plan = NULL WHERE id = 'owner-1'");
+  await migrate();
+  const ownerDemoted = await one("SELECT comp_plan, gold_seal, is_admin FROM users WHERE id = 'owner-1'");
+  assert.equal(ownerDemoted.comp_plan, null);
+  assert.equal(Number(ownerDemoted.gold_seal), 1);
+  assert.equal(Number(ownerDemoted.is_admin), 0);
+
+  await q("UPDATE users SET is_admin = 1 WHERE id = 'owner-1'");
+  await migrate();
+  const ownerReinstated = await one("SELECT comp_plan, gold_seal, is_admin, email FROM users WHERE id = 'owner-1'");
+  assert.equal(ownerReinstated.email, "Michael.Perry@theboaco.com");
+  assert.equal(ownerReinstated.comp_plan, "premium");
+  assert.equal(Number(ownerReinstated.gold_seal), 1);
+  assert.equal(Number(ownerReinstated.is_admin), 1);
+  assert.equal((await one("SELECT comp_plan FROM users WHERE id = 'admin-1'")).comp_plan, null);
+  assert.equal(Number((await one("SELECT gold_seal AS n FROM users WHERE id = 'admin-1'")).n), 1);
+
   const plan = presentPlan(await one("SELECT * FROM users WHERE id = 'cheese-1'"));
   assert.equal(plan.id, "premium");
   assert.equal(plan.characters, 20_000);
   assert.equal(plan.complimentary, true);
   assert.equal(plan.subscriber, false);
+  const ownerPlan = presentPlan(await one("SELECT * FROM users WHERE id = 'owner-1'"));
+  assert.equal(ownerPlan.id, "premium");
+  assert.equal(ownerPlan.characters, 20_000);
+  assert.equal(ownerPlan.complimentary, true);
+  assert.equal(ownerPlan.lifetime, true);
+  assert.equal(ownerPlan.subscriber, false);
+  const lookalikePlan = presentPlan(await one("SELECT * FROM users WHERE id = 'admin-1'"));
+  assert.equal(lookalikePlan.id, "free");
+  assert.equal(lookalikePlan.characters, 140);
+  assert.equal(lookalikePlan.complimentary, false);
   await closeDb();
 });

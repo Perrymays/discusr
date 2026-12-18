@@ -124,6 +124,9 @@ test("production boot removes demo accounts, keeps real content, and creates the
     assert.equal(body.user.name, "Discusr Admin");
     assert.equal(body.user.sealGold, true);
     assert.equal(body.user.seal, false);
+    assert.equal(body.user.plan.characters, 140);
+    assert.equal(body.user.plan.complimentary, false);
+    assert.equal((await one("SELECT comp_plan AS n FROM users WHERE email = 'owner@example.com'")).n, null);
     assert.equal(body.user.photo, "/seal-gold.png");
     assert.equal((await one("SELECT age_confirmed_at AS n FROM users WHERE email = 'owner@example.com'")).n, null);
     assert.equal((await one("SELECT age_confirmed_at AS n FROM users WHERE email = 'real1@example.com'")).n, null);
